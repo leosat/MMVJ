@@ -654,6 +654,16 @@ impl<T: NumIntervalValue> NumInterval<T> {
             to: OtherT::from(self.to)?,
         })
     }
+
+    pub(crate) fn cast_nofail<OtherT: NumIntervalValue>(&self) -> NumInterval<OtherT>
+    where
+        OtherT: std::convert::From<T>,
+    {
+        NumInterval {
+            from: self.from.into(),
+            to: self.to.into(),
+        }
+    }
 }
 
 #[macro_export]

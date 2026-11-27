@@ -288,9 +288,9 @@ mappings:
 
 #### Value ports.
 
-Are abstractions over value sources, destinations or source-destinations. They allow specifying additional remapping and/or a general transformation
-pipeline for value being read or written. Transformation steps allowing both static and dynamic parametrisation
-use value ports to source parameters. Script transformation uses them as auxiliary sources and destinations.
+Are abstractions over value sources, destinations or source-destinations. They allow specifying additional remapping and/or a general transformation pipeline for value being read or written. Transformation steps allowing both static and dynamic parametrisation use value ports to source parameters. Script transformation uses them as auxiliary sources and destinations.
+
+Value ports automatically convert between absolute and relative values when the pipeline output and the target port differ in relativity or precision. Precision mismatches (such as floating-point values in the pipeline versus integers in control matchers) are handled automatically: sub-unit residuals continue accumulating until they reach a full unit and are emitted to the destination (Rel-to-Rel or Abs-to-Rel) or until the destination's value changes (Rel-to-Abs).
 
 ### Ranges & relativity
 

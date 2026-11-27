@@ -29,6 +29,8 @@ use crate::schemas_transform::{
 
 use crate::schemas_value::DeviceControlMatcherRef;
 use crate::schemas_value::DynValueRefs;
+#[cfg(feature = "scripting")]
+use crate::schemas_value::TfmValueData;
 use crate::schemas_value::VariableRef;
 use crate::schemas_value::WithLastKnownIOSettable;
 use crate::schemas_value::WithNumericValue;
@@ -858,6 +860,22 @@ impl WithTfmExec for ScriptCfg {
                         move |_lua: &mlua::Lua,
                               (key, value): (SrcOrDstKey, BaseNumT)|
                               -> std::result::Result<(), mlua::Error> {
+                            fn prepare_and_write_tfm_value<PortT>(value: BaseNumT, dst: &PortT, ctx: &impl TfmExecCtx)
+                            where
+                                PortT: ValuePortIface,
+                                <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
+                                BaseNumT: From<<<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT>,
+                            {
+                                dst.port_set_tfm_value_and_flush_to_devices(
+                                    TfmValueData {
+                                        value,
+                                        interval: dst.port_get_interval().cast_nofail(),
+                                        relativity: dst.port_get_relativity(),
+                                    },
+                                    ctx,
+                                )
+                            }
+
                             match key {
                                 SrcOrDstKey::Num(0) => {
                                     let _: () = *input_ref = value;
@@ -865,7 +883,7 @@ impl WithTfmExec for ScriptCfg {
                                 }
                                 SrcOrDstKey::Str(key) => {
                                     if let Some(dst) = self.aux_dsts.get(&key) {
-                                        dst.port_set_numeric_value_and_flush_to_devices(value, ctx);
+                                        prepare_and_write_tfm_value(value, dst, ctx);
                                         Ok(())
                                     } else {
                                         Err(mlua::Error::RuntimeError(format!(
@@ -877,7 +895,9 @@ impl WithTfmExec for ScriptCfg {
                                     .aux_dsts
                                     .iter()
                                     .nth(n as usize - 1)
-                                    .map(|v| v.1.port_set_numeric_value_and_flush_to_devices(value, ctx))
+                                    .map(|(_, dst)| {
+                                        prepare_and_write_tfm_value(value, dst, ctx);
+                                    })
                                     .ok_or_else(|| {
                                         mlua::Error::RuntimeError(format!("Can't find destination with key {n}"))
                                     }),

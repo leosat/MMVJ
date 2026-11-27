@@ -457,6 +457,9 @@ pub(crate) struct ValuePort<
     id: ObjId,
     #[serde(skip)]
     #[traverse(skip)]
+    _acc: std::cell::Cell<Option<BaseNumT>>,
+    #[serde(skip)]
+    #[traverse(skip)]
     last_known_io: Arc<BaseAtomicT>,
     inner: InnerT,
     #[serde(skip)]
@@ -477,45 +480,157 @@ pub(crate) struct ValuePort<
     _port_identity_string: String,
 }
 
-// ----------------------------------------
-struct WritebackPraeludeInput {
-    from: TfmValueData<BaseNumT>,
-    to_interval: NumInterval<BaseNumT>,
-    to_relativity: Relativity,
-    /* TODO: writeback mode */
-}
-
 impl<InnerT, SanT, RemapT, TfmT> ValuePort<InnerT, SanT, RemapT, TfmT>
 where
     InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
+    BaseNumT: From<<InnerT as WithNumericValue>::ValueT>,
 {
-    fn tfm_value_port_writeback_praelude(&self, params: WritebackPraeludeInput, exe_ctx: &impl TfmExecCtx) -> BaseNumT {
-        let mut value = params.from.value;
+    fn tfm_value_writeback_praelude(&self, input: &mut TfmValueData<BaseNumT>, exe_ctx: &impl TfmExecCtx) {
+        let dcm = self.get_device_control_matcher_ref();
+        let tgt_interval_lp = self.inner.get_interval();
+        let tgt_interval_hp = tgt_interval_lp.cast_nofail();
+        let tgt_rel = self.inner.get_relativity();
+        let oorp = get_out_of_range_policy(input.relativity, exe_ctx.is_reactive_mode());
+        let tgt_is_lower_precision = dcm.is_some(); // TODO: dyn interval: #203
 
+        // ----------- saturate non-zero to interval max for button target
         // TODO: deprecate or make explicitly configurable this auto-saturation behavior.
-        if !value.is_zero()
-            && let Some(dcm_ref) = self.get_device_control_matcher_ref()
+        if !input.value.is_zero()
+            && let Some(dcm_ref) = dcm
             && (dcm_ref.control_matcher.get_type().is_button() || dcm_ref.control_matcher.get_type().is_key())
         {
-            value = params.from.interval.to();
-        };
+            input.value = input.interval.to();
+        } else {
+            match input.relativity {
+                Relativity::Rel => match tgt_rel {
+                    Relativity::Rel if tgt_is_lower_precision => {
+                        // Rel to Rel may require accumulation if
+                        // target is of lower precision and keeping the
+                        // unmapped(precision-truncated) remainder in accumulator.
+                        input.value = self._acc.get().unwrap_or(BaseNumT::zero()) + input.value;
+                        self._acc.set(Some(if exe_ctx.is_reactive_mode() {
+                            input.interval.clamp(input.value)
+                        } else {
+                            input.value
+                        }));
+                        let mut new_tgt_lp: BaseNumT =
+                            tgt_interval_lp.map_from(input.value, &input.interval, oorp).into();
+                        if tgt_is_lower_precision {
+                            new_tgt_lp = new_tgt_lp.trunc();
+                        }
+                        if !new_tgt_lp.is_zero() {
+                            self._acc.set(Some(
+                                input.value
+                                    - input.interval.map_from(
+                                        new_tgt_lp,
+                                        &self.inner.get_interval().cast_nofail(),
+                                        oorp,
+                                    ),
+                            ));
+                        }
+                    }
+                    Relativity::Rel => { /* Other case of Rel to Rel do not require accumulation */ }
+                    Relativity::Abs => {
+                        // Rel to Abs requires accumulating delta
+                        // emitting it as potentially lower_precision output and
+                        // keeping the truncated remainder in accumulator.
+                        let cur_tgt_lp: BaseNumT = self.inner.get_numeric_value().into();
+                        let cur_tgt_hp = input
+                            .interval
+                            .map_from(cur_tgt_lp, &tgt_interval_lp.cast_nofail(), oorp);
 
-        if params.from.interval != params.to_interval {
-            value = params.to_interval.map_from(
-                value,
-                &params.from.interval,
-                get_out_of_range_policy(params.from.relativity, exe_ctx.is_reactive_mode()),
-            );
+                        self._acc
+                            .set(Some(self._acc.get().unwrap_or(BaseNumT::zero()) + input.value));
+
+                        let new_tgt_hp = cur_tgt_hp + self._acc.get().unwrap();
+
+                        let mut new_tgt_lp: BaseNumT =
+                            tgt_interval_lp.map_from(new_tgt_hp, &input.interval, oorp).into();
+
+                        if tgt_is_lower_precision {
+                            new_tgt_lp = new_tgt_lp.trunc();
+                        }
+
+                        if new_tgt_lp == <_ as Into<BaseNumT>>::into(tgt_interval_lp.to())
+                            || new_tgt_lp == <_ as Into<BaseNumT>>::into(tgt_interval_lp.from())
+                        {
+                            self._acc.set(Some(BaseNumT::zero()));
+                        } else if new_tgt_lp != cur_tgt_lp {
+                            if tgt_is_lower_precision {
+                                self._acc.set(Some(
+                                    new_tgt_hp
+                                        - input
+                                            .interval
+                                            .map_from(new_tgt_lp, &tgt_interval_lp.cast_nofail(), oorp),
+                                ));
+                            } else {
+                                self._acc.set(Some(BaseNumT::zero()));
+                            }
+                        }
+
+                        input.value = new_tgt_lp;
+                    }
+                },
+                Relativity::Abs => match self.inner.get_relativity() {
+                    Relativity::Rel => {
+                        // Abs to Rel requires storing previous Abs position,
+                        // getting difference with current one, remapping
+                        // to a potentially lower precision Rel target and
+                        // keeping the truncated remainder along
+                        // with current position within the accumulator.
+                        let prev_abs = self._acc.get().unwrap_or_else(|| {
+                            self._acc.set(Some(input.value));
+                            input.value
+                        });
+                        let tgt_domain_lp_unsigned = NumInterval {
+                            from: InnerT::ValueT::zero(),
+                            to: self.inner.get_interval().to(),
+                        };
+                        let diff_src_domain_hp_signed = input.value - prev_abs;
+                        let src_domain_unsigned = NumInterval::<BaseNumT>::new(BaseNumT::zero(), input.interval.span());
+                        let mut diff_lp_unsigned: BaseNumT = tgt_domain_lp_unsigned
+                            .map_from(diff_src_domain_hp_signed.abs(), &src_domain_unsigned, oorp)
+                            .into();
+                        if tgt_is_lower_precision {
+                            diff_lp_unsigned = diff_lp_unsigned.trunc()
+                        }
+                        if !diff_lp_unsigned.is_zero() {
+                            let delivered_src_domain_signed = diff_src_domain_hp_signed.signum()
+                                * src_domain_unsigned.map_from(
+                                    diff_lp_unsigned,
+                                    &tgt_domain_lp_unsigned.cast_nofail(),
+                                    oorp,
+                                );
+                            // dbg!(diff_lp_unsigned,
+                            //      diff_src_domain_hp_signed,
+                            //      delivered_src_domain_signed);
+                            self._acc.set(Some(
+                                input.value - (diff_src_domain_hp_signed - delivered_src_domain_signed),
+                            ));
+                        }
+                        input.value = diff_lp_unsigned.into();
+                        input.value *= diff_src_domain_hp_signed.signum(); // TODO?: gain
+                    }
+                    Relativity::Abs => { /* Abs to Abs is no-op here. */ }
+                },
+            }
         }
 
-        if !exe_ctx.is_reactive_mode() && params.from.relativity.is_relative() && params.to_relativity.is_absolute() {
-            value = params.to_interval.clamp(value);
+        // ------------ remap to output interval if not already remapped above
+        if input.relativity == self.inner.get_relativity() && input.interval != tgt_interval_hp {
+            input.value = tgt_interval_hp.map_from(input.value, &input.interval, oorp);
         }
 
-        value
+        // ------------ clamp abs value to target interval in non-reactive mode
+        if !exe_ctx.is_reactive_mode() && input.relativity.is_relative() && self.inner.get_relativity().is_absolute() {
+            input.value = tgt_interval_hp.clamp(input.value);
+        }
+
+        input.interval = tgt_interval_hp;
+        input.relativity = tgt_rel;
     }
 }
 
@@ -595,6 +710,7 @@ where
             _port_effective_interval: Default::default(),
             _port_effective_relativity: Default::default(),
             _port_identity_string: Default::default(),
+            _acc: Default::default(),
         };
         tmp.sanitize_inplace(());
         tmp
@@ -696,6 +812,8 @@ where
         self.inner.writeback_shadowing_reset();
 
         self.inner.sanitize_inplace(());
+
+        self._acc.set(None);
 
         self._port_identity_string = {
             let mut identity_string = self.port_inner_ref().value_identity();
@@ -884,21 +1002,36 @@ where
         InnerT::default().get_interval()
     }
 
-    fn port_set_tfm_value_and_flush_to_devices(&self, input: TfmValueData<BaseNumT>, ctx: &impl TfmExecCtx)
+    fn port_set_tfm_value_and_flush_to_devices(&self, mut tfm_value: TfmValueData<BaseNumT>, ctx: &impl TfmExecCtx)
     where
         BaseNumT: From<<Self::InnerT as WithNumericValue>::ValueT>,
         <Self::InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
-        <Self::InnerT as WithNumericValue>::ValueT: num_traits::ToPrimitive,
     {
-        let value = self.tfm_value_port_writeback_praelude(
-            WritebackPraeludeInput {
-                from: input,
-                to_interval: self.port_get_interval().cast::<BaseNumT>().unwrap(),
-                to_relativity: self.port_get_relativity(),
-            },
-            ctx,
-        );
-        self.port_set_numeric_value_and_flush_to_devices(value.into(), ctx);
+        if self.inner.writeback_is_shadowed(ctx.is_base_tick(), *self.get_id()) {
+            return;
+        }
+        self.inner.writeback_shadowing_set_last_active_input_id(*self.get_id());
+
+        tfm_value.value = SanT::san_policy_sanitize_numeric_value(tfm_value.value.into()).into();
+
+        if let Some(remap) = self.port_get_remap_interval()
+            && tfm_value.interval != remap.cast_nofail()
+        {
+            tfm_value.value = remap.cast_nofail().map_from(
+                tfm_value.value,
+                &tfm_value.interval,
+                get_out_of_range_policy(tfm_value.relativity, ctx.is_reactive_mode()),
+            );
+            tfm_value.interval = self.port_get_interval().cast_nofail();
+        }
+
+        self.set_last_known_io(tfm_value.value.into());
+
+        self.tfm_value_writeback_praelude(&mut tfm_value, ctx);
+
+        self.inner.set_numeric_value(tfm_value.value.into());
+
+        self.port_flush_numeric_value_to_devices(ctx);
     }
 
     fn port_set_numeric_value_and_flush_to_devices(&self, value: InnerT::ValueT, ctx: &impl TfmExecCtx)
@@ -910,7 +1043,6 @@ where
         if self.inner.writeback_is_shadowed(ctx.is_base_tick(), *self.get_id()) {
             return;
         }
-
         self.inner.writeback_shadowing_set_last_active_input_id(*self.get_id());
 
         self.port_set_numeric_value(value, Some(ctx));
@@ -1476,5 +1608,163 @@ mod testing {
             );
             assert_eq!(exe_ctx.device_control_value_received.get(), 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod writeback_praelude_tests {
+    use super::*;
+    use crate::base_num::BaseIntNumT;
+    use crate::mapped_controls::MappedCtls;
+    use crate::schemas_control_matcher::ControlMatchers;
+    use crate::schemas_hid::HidControlMatcherCfg;
+    use crate::schemas_value::{DeviceControlMatcherRef, DynValueRefs, WithNumericValueSettable};
+
+    struct MockCtx {
+        written: std::cell::Cell<BaseIntNumT>,
+        reactive: bool,
+    }
+    impl MockCtx {
+        fn new(reactive: bool) -> Self {
+            Self {
+                written: Default::default(),
+                reactive,
+            }
+        }
+    }
+    impl TfmExecCtx for MockCtx {
+        fn is_reactive_mode(&self) -> bool {
+            self.reactive
+        }
+        fn device_control_matcher_ref_write(
+            &self,
+            _dcm: &DeviceControlMatcherRef,
+            value: BaseIntNumT,
+            _ctx: &impl TfmExecCtx,
+        ) {
+            self.written.set(value);
+        }
+    }
+
+    fn dcm_port(ctl: MappedCtls, range: NumInterval<BaseIntNumT>) -> ValuePort<ValueDsts, SanPolicyNone> {
+        let cm = {
+            let mut tmp = HidControlMatcherCfg::default();
+            tmp.r#type = ctl;
+            tmp.range = range;
+            tmp
+        };
+        let dcm = DeviceControlMatcherRef {
+            device_matcher_key: "dev".into(),
+            control_matcher_key: "ctl".into(),
+            control_matcher: ControlMatchers::Hid(cm),
+            triggers_mapping: Default::default(),
+        };
+        let mut p =
+            ValuePort::<ValueDsts, SanPolicyNone>::from(ValueDsts::Dynamic(DynValueRefs::DeviceControlMatcher(dcm)));
+        p.sanitize_inplace(());
+        p
+    }
+
+    fn feed(
+        p: &ValuePort<ValueDsts, SanPolicyNone>,
+        value: BaseNumT,
+        interval: NumInterval<BaseNumT>,
+        rel: Relativity,
+        ctx: &MockCtx,
+    ) -> BaseIntNumT {
+        p.port_set_tfm_value_and_flush_to_devices(
+            TfmValueData {
+                value,
+                interval,
+                relativity: rel,
+            },
+            ctx,
+        );
+        ctx.written.get()
+    }
+
+    // Abs->Rel: first sample must not jump; sub-device-unit motion must accumulate; sign preserved.
+    #[test]
+    fn abs_to_rel_bootstrap_subunit_and_sign() {
+        let p = dcm_port(MappedCtls::RelX, NumInterval::new(-127, 127));
+        let ctx = MockCtx::new(true);
+        let src = NumInterval::new(0.0 as BaseNumT, 32767.0); // scale ≈ 258 source-units / count
+
+        assert_eq!(feed(&p, 1000.0, src, Relativity::Abs, &ctx), 0); // baseline, no spurious emit
+
+        let mut emitted = Vec::new();
+        for pos in [1100.0, 1200.0, 1300.0, 1400.0, 1500.0, 1600.0, 1700.0] {
+            emitted.push(feed(&p, pos, src, Relativity::Abs, &ctx));
+        }
+        let total: BaseIntNumT = emitted.iter().sum();
+        assert!(
+            (2..=3).contains(&total),
+            "sub-unit motion must accumulate, got {emitted:?}"
+        );
+
+        let neg = feed(&p, 1000.0, src, Relativity::Abs, &ctx); // large drop
+        assert!(neg < 0, "negative motion must emit negative, got {neg}");
+    }
+
+    // Abs->Rel with a symmetric source: no half-scale offset, no spurious first sample.
+    #[test]
+    fn abs_to_rel_symmetric_source_no_offset() {
+        let p = dcm_port(MappedCtls::RelX, NumInterval::new(-127, 127));
+        let ctx = MockCtx::new(true);
+        let src = NumInterval::new(-8192.0 as BaseNumT, 8191.0); // e.g. MIDI pitch wheel
+
+        assert_eq!(feed(&p, -8192.0, src, Relativity::Abs, &ctx), 0); // baseline
+        assert_eq!(feed(&p, -8191.0, src, Relativity::Abs, &ctx), 0); // tiny move: NOT ~63
+        assert_eq!(feed(&p, -8192.0, src, Relativity::Abs, &ctx), 0);
+        assert_eq!(feed(&p, 8191.0, src, Relativity::Abs, &ctx), 127); // full-span jump
+        assert_eq!(feed(&p, -8192.0, src, Relativity::Abs, &ctx), -127);
+    }
+
+    // Rel->Abs: integrates deltas; reversal at a saturated boundary responds immediately (no windup).
+    #[test]
+    fn rel_to_abs_integration_and_anti_windup() {
+        let p = dcm_port(MappedCtls::AbsX, NumInterval::new(0, 100));
+        p.port_inner_ref().set_numeric_value(99.0); // start near max
+        let ctx = MockCtx::new(true); // Reactive
+        let src = NumInterval::new(-127.0 as BaseNumT, 127.0);
+
+        assert_eq!(feed(&p, 50.0, src, Relativity::Rel, &ctx), 100); // saturate
+        assert_eq!(feed(&p, -10.0, src, Relativity::Rel, &ctx), 96); // immediate reversal
+        assert_eq!(feed(&p, -40.0, src, Relativity::Rel, &ctx), 80);
+    }
+
+    // Rel->Abs in Capped/Stable: extrapolated output is clamped to the target interval.
+    #[test]
+    fn rel_to_abs_non_reactive_clamps_output() {
+        let p = dcm_port(MappedCtls::AbsX, NumInterval::new(0, 100));
+        p.port_inner_ref().set_numeric_value(50.0);
+        let ctx = MockCtx::new(false); // non-reactive -> Allow, then clamp
+        let src = NumInterval::new(-127.0 as BaseNumT, 127.0);
+        assert_eq!(feed(&p, 200.0, src, Relativity::Rel, &ctx), 100);
+    }
+
+    // Rel->Rel across different intervals: residue is conserved (not truncation-lossy).
+    #[test]
+    fn rel_to_rel_residue_conservation() {
+        let p = dcm_port(MappedCtls::RelX, NumInterval::new(-1000, 1000));
+        let ctx = MockCtx::new(false);
+        let src = NumInterval::new(-127.0 as BaseNumT, 127.0);
+        let mut total: BaseIntNumT = 0;
+        for _ in 0..1000 {
+            total += feed(&p, 1.0, src, Relativity::Rel, &ctx);
+        }
+        let ideal = 1000.0 * 2000.0 / 254.0; // ≈ 7874, NOT 7000 (trunc-only) or 1000 (no remap)
+        assert!((total as f64 - ideal).abs() < 5.0, "expected ~{ideal}, got {total}");
+    }
+
+    // Button/key target: non-zero saturates to interval max, zero stays zero.
+    #[test]
+    fn button_saturation() {
+        let p = dcm_port(MappedCtls::BtnSouth, NumInterval::new(0, 1));
+        let ctx = MockCtx::new(true);
+        let src = NumInterval::new(0.0 as BaseNumT, 1.0);
+        assert_eq!(feed(&p, 0.0, src, Relativity::Abs, &ctx), 0);
+        assert_eq!(feed(&p, 0.5, src, Relativity::Abs, &ctx), 1);
+        assert_eq!(feed(&p, 0.0, src, Relativity::Abs, &ctx), 0);
     }
 }

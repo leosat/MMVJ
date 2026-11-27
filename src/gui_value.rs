@@ -427,14 +427,9 @@ where
                     crate::gui_common::with_clipping_indicator_state(
                         ui,
                         ui.scope_id().with(port as *mut PortT),
-                        // port.port_inner_ref().get_interval().cast::<BaseNumT>().unwrap(),
-                        port.port_get_interval().cast::<BaseNumT>().unwrap(),
+                        port.port_inner_ref().get_interval().cast::<BaseNumT>().unwrap(),
                         |ui, ci| {
-                            ci.update(
-                                // port.port_inner_ref().get_last_known_io().into(),
-                                port.get_last_known_io().into(),
-                                None,
-                            );
+                            ci.update(port.port_inner_ref().get_last_known_io().into(), None);
                             ci.ui(ui);
                         },
                     );
@@ -442,11 +437,15 @@ where
                     // ui.set_min_width(200.0);
                     ui.label(
                         egui::RichText::new(
-                            if port.port_get_remap_interval().is_some() || port.port_transformation_ref().is_some() {
+                            if port.port_inner_ref().value_is_dst()
+                                || port.port_get_remap_interval().is_some()
+                                || port.port_transformation_ref().is_some()
+                            {
                                 format!(
-                                    "Last I/O: Port({:+011.4}), Inner({:+011.4})",
+                                    "Last I/O: Port({:+011.4}), Target({:+011.4})",
                                     port.get_last_known_io(),
-                                    port.port_inner_ref().get_last_known_io()
+                                    // port.port_inner_ref().value_identity(),
+                                    port.port_inner_ref().get_last_known_io(),
                                 )
                             } else {
                                 format!("Last I/O: Port({:+011.4})", port.get_last_known_io(),)
