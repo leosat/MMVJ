@@ -4,7 +4,7 @@ use crate::gui_common::{DrawEgui, GuiCmd, GuiCmdControlMatcherChange, GuiCmdCont
 use crate::gui_common::{GuiDeviceClassifications, draw_regex_editor};
 use crate::gui_device::{GuiInDeviceCfg, draw_create_control_matcher_gui};
 use crate::gui_value::GuiInInterval;
-use crate::hid_device::HID_AXIS_MAX_RANGE;
+use crate::hid_device::{HID_AXIS_MAX_INTERVAL_INT, HID_AXIS_MAX_RANGE_INT};
 use crate::hid_manager::AvailableHIDDeviceInfo;
 use crate::hid_owned_and_ffb::{X_AXIS_IDX, Y_AXIS_IDX};
 use crate::mapped_controls::MappedCtls;
@@ -32,7 +32,7 @@ impl<'s> DrawEgui<'s> for HIDDeviceForceFeedbackCfg {
                 ui.label(
                     egui::RichText::from(format!(
                         "{:+09.4}",
-                        self.ffb_sum_xy[idx].load(std::sync::atomic::Ordering::Relaxed)
+                        self.ffb_sum_xy_symm_norm[idx].load(std::sync::atomic::Ordering::Relaxed)
                     ))
                     // .color(egui::Color32::CYAN.gamma_multiply(0.7))
                     .monospace(),
@@ -344,7 +344,7 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                             ui.add(egui::Slider::new(&mut val, c.range.make_range_inclusive()).show_value(false));
                             ui.separator();
                             if c.r#type.is_button() || c.r#type.is_key() {
-                                if val != 0.0 {
+                                if val != 0 {
                                     ui.label(egui::RichText::new(egui_phosphor::bold::TRAY_ARROW_DOWN).size(20.0))
                                         .on_hover_text("Pressed (for any inputs values != 0)");
                                 } else {
@@ -357,7 +357,7 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                                         .on_hover_text("Absolute axis");
                                 } else {
                                     ui.label(
-                                        egui::RichText::new(if val <= 0.0 {
+                                        egui::RichText::new(if val <= 0 {
                                             egui_phosphor::bold::ARROWS_COUNTER_CLOCKWISE
                                         } else {
                                             egui_phosphor::bold::ARROWS_CLOCKWISE
@@ -672,7 +672,7 @@ impl<'s> DrawEgui<'s> for HidControlMatcherCfg {
             ui.horizontal(|ui| {
                 changed |= self.range.egui(
                     GuiInInterval::Edit {
-                        max_range: HID_AXIS_MAX_RANGE,
+                        max_range: HID_AXIS_MAX_INTERVAL_INT.make_range_inclusive(),
                         from_label: "From: ",
                         to_label: "To: ",
                         sanitize_and_sort: true,
@@ -682,7 +682,7 @@ impl<'s> DrawEgui<'s> for HidControlMatcherCfg {
                 );
 
                 ui.label("Initial value:");
-                self.initial_value = self.initial_value.trunc().floor();
+                // self.initial_value = self.initial_value.trunc().floor();
                 let range = self.get_interval().make_range_inclusive();
                 changed |= ui.add(egui::Slider::new(&mut self.initial_value, range)).changed();
             });
@@ -691,14 +691,14 @@ impl<'s> DrawEgui<'s> for HidControlMatcherCfg {
                 ui.horizontal(|ui| {
                     ui.disable(); // TODO: not applied in the engine.
                     ui.label("Flat");
-                    changed |= ui.add(egui::Slider::new(&mut p.flat, HID_AXIS_MAX_RANGE)).changed();
+                    changed |= ui.add(egui::Slider::new(&mut p.flat, HID_AXIS_MAX_RANGE_INT)).changed();
                     ui.separator();
                     ui.label("Fuzz");
-                    changed |= ui.add(egui::Slider::new(&mut p.fuzz, HID_AXIS_MAX_RANGE)).changed();
+                    changed |= ui.add(egui::Slider::new(&mut p.fuzz, HID_AXIS_MAX_RANGE_INT)).changed();
                     ui.separator();
                     ui.label("Resolution");
                     changed |= ui
-                        .add(egui::Slider::new(&mut p.resolution, HID_AXIS_MAX_RANGE))
+                        .add(egui::Slider::new(&mut p.resolution, HID_AXIS_MAX_RANGE_INT))
                         .changed();
                 });
             }

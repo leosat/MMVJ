@@ -1,4 +1,4 @@
-use crate::base_num::BaseNumT;
+use crate::base_num::{BaseIntNumT, BaseNumT};
 use crate::config::MAX_DEVICE_EVENT_QUEUE_DEPTH;
 use crate::debug::DebugLevel;
 use crate::device_and_device_manager::{
@@ -269,20 +269,22 @@ impl Drop for MidiManager {
 }
 
 #[allow(non_upper_case_globals)]
-pub(crate) const MIDIv1_CONTROL_INTERVAL: NumInterval<BaseNumT> = NumInterval::<BaseNumT> { from: 0.0, to: 127.0 };
+pub(crate) const MIDIv1_CONTROL_INTERVAL: NumInterval<BaseIntNumT> = NumInterval::<BaseIntNumT> { from: 0, to: 127 };
 
 #[allow(non_upper_case_globals)]
-pub(crate) const MIDIv1_PITCH_WHEEL_INTERVAL: NumInterval<BaseNumT> = NumInterval::<BaseNumT> {
-    from: (i16::MIN / 4) as BaseNumT,
-    to: (i16::MAX / 4) as BaseNumT,
+pub(crate) const MIDIv1_PITCH_WHEEL_INTERVAL: NumInterval<BaseIntNumT> = NumInterval::<BaseIntNumT> {
+    from: (i16::MIN / 4) as BaseIntNumT,
+    to: (i16::MAX / 4) as BaseIntNumT,
 };
 
 #[allow(non_upper_case_globals)]
-pub(crate) const MIDIv1_CONTROL_RANGE: std::ops::RangeInclusive<BaseNumT> =
+#[allow(unused)]
+pub(crate) const MIDIv1_CONTROL_RANGE: std::ops::RangeInclusive<BaseIntNumT> =
     MIDIv1_CONTROL_INTERVAL.make_range_inclusive();
 
 #[allow(non_upper_case_globals)]
-pub(crate) const MIDIv1_PITCH_WHEEL_RANGE: std::ops::RangeInclusive<BaseNumT> =
+#[allow(unused)]
+pub(crate) const MIDIv1_PITCH_WHEEL_RANGE: std::ops::RangeInclusive<BaseIntNumT> =
     MIDIv1_PITCH_WHEEL_INTERVAL.make_range_inclusive();
 
 impl MidiManager {
@@ -567,7 +569,7 @@ impl DeviceManagerCommon for MidiManager {
         devices
     }
 
-    fn set_control_matcher_and_broadcast(&self, _dev_key: &str, _ctl_key: &str, _value: BaseNumT, _silent: bool) {
+    fn set_control_matcher_and_broadcast(&self, _dev_key: &str, _ctl_key: &str, _value: BaseIntNumT, _silent: bool) {
         unreachable!("Midi devices are not yet writeable.")
     }
 

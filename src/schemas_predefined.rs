@@ -1,8 +1,11 @@
 #[cfg(feature = "midi")]
 use crate::schemas_midi::MidiMessageCfg;
 use crate::{
-    base_num::BaseNumT, mapped_controls::MappedCtls, num_interval::NumInterval, schemas_cfg::DescriptionCfg,
-    schemas_hid::AxisProperties,
+    base_num::BaseIntNumT,
+    schemas_common::{deserialize_lenient_int, deserialize_lenient_int_range},
+};
+use crate::{
+    mapped_controls::MappedCtls, num_interval::NumInterval, schemas_cfg::DescriptionCfg, schemas_hid::AxisProperties,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -23,11 +26,13 @@ pub(crate) struct ControlsPredefinedCfg {
 #[serde(deny_unknown_fields)]
 pub(crate) struct HidControlPredefined {
     pub(crate) r#type: MappedCtls,
-    pub(crate) range: NumInterval<BaseNumT>,
+    #[serde(deserialize_with = "deserialize_lenient_int_range")]
+    pub(crate) range: NumInterval<BaseIntNumT>,
     #[serde(default)]
     pub(crate) properties: Option<AxisProperties>,
     #[serde(default)]
-    pub(crate) initial_value: BaseNumT,
+    #[serde(deserialize_with = "deserialize_lenient_int")]
+    pub(crate) initial_value: BaseIntNumT,
     #[serde(
         default,
         rename = "desc",
@@ -43,7 +48,8 @@ pub(crate) struct HidControlPredefined {
 #[serde(deny_unknown_fields)]
 pub(crate) struct MidiControlPredefined {
     pub(crate) midi_message: MidiMessageCfg,
-    pub(crate) range: NumInterval<BaseNumT>,
+    #[serde(deserialize_with = "deserialize_lenient_int_range")]
+    pub(crate) range: NumInterval<BaseIntNumT>,
     #[serde(
         default,
         rename = "desc",

@@ -6,6 +6,7 @@ use crate::gui_common::collect_and_cache_dyn_srcs;
 use crate::gui_common::draw_dyn_value_refs_list;
 use crate::gui_status::draw_status_hay;
 use crate::gui_style::GuiStyle;
+use crate::hid_device::HID_AXIS_MAX_INTERVAL_INT;
 use crate::num_interval::MAX_SPAN_INTERVAL;
 use crate::relativity::Relativity;
 
@@ -18,7 +19,6 @@ use crate::gui_common::{
 use crate::gui_mapping::ValueUsageContext;
 use crate::gui_telemetry_graph::{GuiTelemetryGraphStates, make_trace_graph_2d};
 use crate::gui_value::{GuiInInterval, GuiInValue, GuiInValueEditParams};
-use crate::hid_device::HID_AXIS_MAX_RANGE;
 use crate::mapping::MappingEngineCmd;
 use crate::num_interval::NumInterval;
 use crate::num_interval::SYMM_UNIT_INTERVAL;
@@ -273,7 +273,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
                             ui.label("Input range:");
                             changed |= in_meta.interval.egui(
                                 GuiInInterval::Edit {
-                                    max_range: HID_AXIS_MAX_RANGE,
+                                    max_range: HID_AXIS_MAX_INTERVAL_INT.cast::<_>().unwrap().make_range_inclusive(),
                                     from_label: "",
                                     to_label: "",
                                     sanitize_and_sort: true,
@@ -706,7 +706,7 @@ impl<'s> DrawEgui<'s> for ClampCfg {
 
             changed |= self.range.egui(
                 GuiInInterval::Edit {
-                    max_range: HID_AXIS_MAX_RANGE,
+                    max_range: HID_AXIS_MAX_INTERVAL_INT.cast::<_>().unwrap().make_range_inclusive(),
                     from_label: "",
                     to_label: "",
                     sanitize_and_sort: true,
@@ -1846,9 +1846,11 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                     changed_settings_simple = true;
                 }
                 if let Some(interval) = &mut self.output_interval {
+                    use crate::hid_device::HID_AXIS_MAX_INTERVAL_INT;
+
                     changed_settings_simple |= interval.egui(
                         GuiInInterval::Edit {
-                            max_range: HID_AXIS_MAX_RANGE,
+                            max_range: HID_AXIS_MAX_INTERVAL_INT.cast::<_>().unwrap().make_range_inclusive(),
                             from_label: "",
                             to_label: "",
                             sanitize_and_sort: true,

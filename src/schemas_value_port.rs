@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 
-use crate::base_num::BaseAtomicT;
+use crate::base_num::{BaseAtomicT, base_num_to_base_int};
 use crate::num_interval::NumIntervalValue;
 use crate::schemas_common::{ObjId, WithRuntimeId};
 use crate::schemas_transform::TfmSeqCfg;
@@ -14,7 +14,7 @@ use crate::tfm_exec::{TfmExecCtx, WithTfmExec, get_out_of_range_policy};
 use crate::{config::WithSelfSanitize, schemas_value::WithRelativity};
 use crate::{relativity::Relativity, schemas_value::WithNumericValue};
 use garde::rules::range::Bounds;
-use num_traits::ToPrimitive;
+use num_traits::{ToPrimitive, Zero};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use traversable::{Traversable, TraversableMut};
@@ -98,7 +98,8 @@ pub(crate) trait ValuePortIface:
     fn port_set_tfm_value_and_flush_to_devices(&self, value: TfmValueData<BaseNumT>, ctx: &impl TfmExecCtx)
     where
         BaseNumT: From<<Self::InnerT as WithNumericValue>::ValueT>,
-        <Self::InnerT as WithNumericValue>::ValueT: From<BaseNumT>;
+        <Self::InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
+        <Self::InnerT as WithNumericValue>::ValueT: num_traits::ToPrimitive;
 
     fn port_set_numeric_value_and_flush_to_devices(
         &self,
@@ -106,7 +107,8 @@ pub(crate) trait ValuePortIface:
         ctx: &impl TfmExecCtx,
     ) where
         BaseNumT: From<<Self::InnerT as WithNumericValue>::ValueT>,
-        <Self::InnerT as WithNumericValue>::ValueT: From<BaseNumT>;
+        <Self::InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
+        <Self::InnerT as WithNumericValue>::ValueT: num_traits::ToPrimitive;
 
     fn port_flush_numeric_value_to_devices(&self, ctx: &impl TfmExecCtx)
     where
@@ -454,6 +456,50 @@ pub(crate) struct ValuePort<
     _port_identity_string: String,
 }
 
+// ----------------------------------------
+struct WritebackPraeludeInput {
+    from: TfmValueData<BaseNumT>,
+    to_interval: NumInterval<BaseNumT>,
+    to_relativity: Relativity,
+    /* TODO: writeback mode */
+}
+
+impl<InnerT, SanT, RemapT, TfmT> ValuePort<InnerT, SanT, RemapT, TfmT>
+where
+    InnerT: ValueIface,
+    SanT: PortSanPolicy<InnerT>,
+    RemapT: PortRemapPolicy<InnerT::ValueT>,
+    TfmT: TfmPolicyIface,
+{
+    fn tfm_value_port_writeback_praelude(&self, params: WritebackPraeludeInput, exe_ctx: &impl TfmExecCtx) -> BaseNumT {
+        let mut value = params.from.value;
+
+        // TODO: deprecate or make explicitly configurable this auto-saturation behavior.
+        if !value.is_zero()
+            && let Some(dcm_ref) = self.get_device_control_matcher_ref()
+            && (dcm_ref.control_matcher.get_type().is_button() || dcm_ref.control_matcher.get_type().is_key())
+        {
+            value = params.from.interval.to();
+        };
+
+        if params.from.interval != params.to_interval {
+            value = params.to_interval.map_from(
+                value,
+                &params.from.interval,
+                get_out_of_range_policy(params.from.relativity, exe_ctx.is_reactive_mode()),
+            );
+        }
+
+        if !exe_ctx.is_reactive_mode() && params.from.relativity.is_relative() && params.to_relativity.is_absolute() {
+            value = params.to_interval.clamp(value);
+        }
+
+        value
+    }
+}
+
+// ----------------------------------------
+
 impl<InnerT, SanT, RemapT, TfmT> PartialEq for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
     InnerT: ValueIface,
@@ -771,8 +817,9 @@ where
     where
         BaseNumT: From<<Self::InnerT as WithNumericValue>::ValueT>,
         <Self::InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
+        <Self::InnerT as WithNumericValue>::ValueT: num_traits::ToPrimitive,
     {
-        let value = tfm_value_port_writeback_praelude(
+        let value = self.tfm_value_port_writeback_praelude(
             WritebackPraeludeInput {
                 from: input,
                 to_interval: self.port_get_interval().cast::<BaseNumT>().unwrap(),
@@ -786,7 +833,8 @@ where
     fn port_set_numeric_value_and_flush_to_devices(&self, value: InnerT::ValueT, ctx: &impl TfmExecCtx)
     where
         BaseNumT: From<<Self::InnerT as WithNumericValue>::ValueT>,
-        <InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
+        <Self::InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
+        <Self::InnerT as WithNumericValue>::ValueT: num_traits::ToPrimitive,
     {
         self.port_set_numeric_value(value, Some(ctx));
         self.port_flush_numeric_value_to_devices(ctx);
@@ -795,11 +843,16 @@ where
     fn port_flush_numeric_value_to_devices(&self, ctx: &impl TfmExecCtx)
     where
         BaseNumT: From<<Self::InnerT as WithNumericValue>::ValueT>,
-        <InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
+        <Self::InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
+        <Self::InnerT as WithNumericValue>::ValueT: num_traits::ToPrimitive,
     {
         if let Some(dcm_ref) = self.get_device_control_matcher_ref() {
             #[allow(deprecated)]
-            ctx.device_control_matcher_ref_write(dcm_ref, self.inner.get_numeric_value().into(), ctx);
+            ctx.device_control_matcher_ref_write(
+                dcm_ref,
+                base_num_to_base_int(self.inner.get_numeric_value().into()),
+                ctx,
+            );
         }
     }
 
@@ -1126,6 +1179,7 @@ macro_rules! make_input_port_inner_nutype {
 #[cfg(test)]
 mod testing {
     use super::*;
+    use crate::base_num::BaseIntNumT;
     use crate::schemas_value::WithNumInterval;
     use crate::{
         num_interval::{UNIT_INTERVAL, ZERO_INTERVAL},
@@ -1265,14 +1319,14 @@ mod testing {
             let mut port_to_device_san_gt_zero = ValuePort::<PortInnerDeviceSanEpsilonGtZero>::default();
 
             struct MockExeCtx {
-                device_control_value_received: std::cell::Cell<BaseNumT>,
+                device_control_value_received: std::cell::Cell<BaseIntNumT>,
             }
 
             impl TfmExecCtx for MockExeCtx {
                 fn device_control_matcher_ref_write(
                     &self,
                     _dcm_ref: &DeviceControlMatcherRef,
-                    value: BaseNumT,
+                    value: BaseIntNumT,
                     _ctx: &impl TfmExecCtx,
                 ) {
                     self.device_control_value_received.set(value);
@@ -1283,19 +1337,23 @@ mod testing {
                 device_control_value_received: Default::default(),
             };
 
-            port_to_device_san_gt_zero.port_set_numeric_value(0.42, None::<&()>);
-            assert!(exe_ctx.device_control_value_received.get() == BaseNumT::default());
+            port_to_device_san_gt_zero.port_set_numeric_value(42.0, None::<&()>);
+            assert!(exe_ctx.device_control_value_received.get() == BaseIntNumT::default());
 
-            port_to_device_san_gt_zero.port_set_numeric_value_and_flush_to_devices(0.42, &exe_ctx);
-            assert_eq!(port_to_device_san_gt_zero.port_get_numeric_value(None::<&()>), 0.42);
-            assert_eq!(exe_ctx.device_control_value_received.get(), 0.42);
+            dbg!(&port_to_device_san_gt_zero);
+            port_to_device_san_gt_zero.port_set_numeric_value_and_flush_to_devices(42.0, &exe_ctx);
+            assert_eq!(
+                port_to_device_san_gt_zero.port_get_numeric_value(None::<&()>),
+                port_to_device_san_gt_zero.port_inner_ref().get_interval().to()
+            );
+            assert_eq!(exe_ctx.device_control_value_received.get(), 1);
 
-            port_to_device_san_gt_zero.port_set_numeric_value_and_flush_to_devices(-0.42, &exe_ctx);
+            port_to_device_san_gt_zero.port_set_numeric_value_and_flush_to_devices(-42.0, &exe_ctx);
             assert_eq!(
                 port_to_device_san_gt_zero.port_get_numeric_value(None::<&()>),
                 BaseNumT::EPSILON
             );
-            assert_eq!(exe_ctx.device_control_value_received.get(), BaseNumT::EPSILON);
+            assert_eq!(exe_ctx.device_control_value_received.get(), 0);
 
             port_to_device_san_gt_zero.port_set_remap_interval((-100.0..100.0).into());
             assert_eq!(
@@ -1305,34 +1363,11 @@ mod testing {
             port_to_device_san_gt_zero.port_set_numeric_value_and_flush_to_devices(50.0, &exe_ctx);
 
             dbg!(&port_to_device_san_gt_zero);
-            assert_eq!(port_to_device_san_gt_zero.port_get_numeric_value(None::<&()>), 50.0);
-            assert_eq!(exe_ctx.device_control_value_received.get(), 0.5);
+            assert_eq!(
+                port_to_device_san_gt_zero.port_get_numeric_value(None::<&()>),
+                BaseNumT::EPSILON
+            );
+            assert_eq!(exe_ctx.device_control_value_received.get(), 0);
         }
     }
-}
-
-// -----------------------------
-struct WritebackPraeludeInput {
-    from: TfmValueData<BaseNumT>,
-    to_interval: NumInterval<BaseNumT>,
-    to_relativity: Relativity,
-    /* TODO: writeback mode */
-}
-
-fn tfm_value_port_writeback_praelude(params: WritebackPraeludeInput, exe_ctx: &impl TfmExecCtx) -> BaseNumT {
-    let mut value = params.from.value;
-
-    if params.from.interval != params.to_interval {
-        value = params.to_interval.map_from(
-            value,
-            &params.from.interval,
-            get_out_of_range_policy(params.from.relativity, exe_ctx.is_reactive_mode()),
-        );
-    }
-
-    if !exe_ctx.is_reactive_mode() && params.from.relativity.is_relative() && params.to_relativity.is_absolute() {
-        value = params.to_interval.clamp(value);
-    }
-
-    value
 }

@@ -325,7 +325,7 @@ impl Config {
             if let Some(predefined_control) = PREDEF_CONTROLS.hid_controls.get(&entry.from_predefined) {
                 entry.r#type = predefined_control.r#type;
                 if entry.range == Default::default() {
-                    entry.range = predefined_control.range;
+                    entry.range = predefined_control.range.cast::<_>().unwrap();
                 }
                 if entry.properties == Default::default() {
                     entry.properties = predefined_control.properties.clone();

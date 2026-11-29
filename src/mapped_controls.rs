@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 
 use crate::base_num::BaseNumT;
-use crate::{hid_device::HID_AXIS_MAX_INTERVAL, num_interval::NumInterval};
+use crate::{hid_device::HID_AXIS_MAX_INTERVAL_INT, num_interval::NumInterval};
 
 #[cfg(feature = "midi")]
 use crate::midi::MIDIv1_PITCH_WHEEL_INTERVAL;
@@ -728,17 +728,17 @@ impl MappedCtls {
             let mut hc = HidControlMatcherCfg::default();
             hc.from_predefined = "_ Generated _ ".to_string();
             if self.is_absolute() || self.is_relative() {
-                hc.initial_value = 0.0;
+                hc.initial_value = 0;
                 hc.range = {
                     match self {
-                        Self::AbsX | Self::AbsY | Self::AbsZ => HID_AXIS_MAX_INTERVAL,
-                        _ => NumInterval::new(0.0 as BaseNumT, 127.0),
+                        Self::AbsX | Self::AbsY | Self::AbsZ => HID_AXIS_MAX_INTERVAL_INT.cast::<_>().unwrap(),
+                        _ => NumInterval::new(0.0 as BaseNumT, 127.0).cast::<_>().unwrap(),
                     }
                 };
             } else if self.is_button() || self.is_key() {
-                hc.range = NumInterval::new(0.0 as BaseNumT, 2.9);
+                hc.range = NumInterval::new(0.0 as BaseNumT, 2.9).cast::<_>().unwrap();
             } else {
-                hc.range = NumInterval::new(0.0 as BaseNumT, 127.0);
+                hc.range = NumInterval::new(0.0 as BaseNumT, 127.0).cast::<_>().unwrap();
             }
             hc
         })

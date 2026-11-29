@@ -1,5 +1,4 @@
-use crate::base_num::BaseAtomicT;
-use crate::base_num::BaseNumT;
+use crate::base_num::{BaseAtomicIntNumT, BaseIntNumT, BaseNumT};
 use crate::hid_device::HidDeviceEvent;
 
 use crate::debug::DebugLevel;
@@ -107,7 +106,7 @@ impl<
     #[cfg(not(feature = "midi"))] MidiManagerT,
 > MappingEngineDeviceManagers<'d, HidManagerT, MidiManagerT>
 {
-    fn dcm_write_to_devices(&self, d: &DeviceControlMatcherRef, value: BaseNumT, debug: DebugLevel) {
+    fn dcm_write_to_devices(&self, d: &DeviceControlMatcherRef, value: BaseIntNumT, debug: DebugLevel) {
         match d.control_matcher {
             #[cfg(feature = "midi")]
             ControlMatchers::Midi(_) => {
@@ -115,6 +114,7 @@ impl<
                     "MIDI is not yet supported as a destination device. Only supporting variables and HID destinations."
                 )
             }
+
             // TODO !!!: stable mode: for relative deltas out of bounds of estimated range emit multiple events.
             ControlMatchers::Hid(_) => self.hid_mgr.set_control_matcher_and_broadcast(
                 &d.device_matcher_key,
@@ -190,7 +190,7 @@ pub(crate) struct MappingEngine<
     #[allow(clippy::type_complexity)]
     router_index_sysdev_and_ctl_type_to_cms_and_mappings:
         HashMap<(ObjId, MappedCtls), (Vec<ControlMatchers>, Vec<Vec<usize>>)>,
-    rel_ctls: Vec<Arc<CachePadded<BaseAtomicT>>>,
+    rel_ctls: Vec<Arc<CachePadded<BaseAtomicIntNumT>>>,
     sched_queues: MappingEngineSchedQueues,
     // ---
     #[cfg(feature = "lua")]
@@ -717,7 +717,7 @@ impl<
                     event.data.matches_control_matcher(cm)
                 })
                 .for_each(|(cm_idx, cm)| {
-                    cm.set_numeric_value(event.data.get_operational_value());
+                    cm.set_numeric_value(event.data.get_operational_value() as BaseIntNumT);
 
                     if cm.triggers_mapping(()) && !mappings[cm_idx].is_empty() {
                         mapped = true;
@@ -823,7 +823,7 @@ impl<
 
     fn clear_rel_ctls(&self) {
         self.rel_ctls.iter().for_each(|ctl| {
-            ctl.store(0.0, Relaxed);
+            ctl.store(0, Relaxed);
         });
     }
 
@@ -971,7 +971,12 @@ impl<
         self.device_managers.hid_mgr.ff_get_y_sum_symm_norm(dk)
     }
 
-    fn device_control_matcher_ref_write(&self, dcm: &DeviceControlMatcherRef, value: BaseNumT, ctx: &impl TfmExecCtx) {
+    fn device_control_matcher_ref_write(
+        &self,
+        dcm: &DeviceControlMatcherRef,
+        value: BaseIntNumT,
+        ctx: &impl TfmExecCtx,
+    ) {
         self.device_managers.dcm_write_to_devices(
             dcm,
             value,

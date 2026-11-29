@@ -6,7 +6,7 @@ use traversable::{Traversable, TraversableMut};
 #[cfg(feature = "midi")]
 use crate::schemas_midi::MidiControlMatcherCfg;
 use crate::{
-    base_num::BaseNumT,
+    base_num::BaseIntNumT,
     mapped_controls::MappedCtls,
     num_interval::NumInterval,
     schemas_common::WithRuntimeId,
@@ -46,23 +46,23 @@ impl WithNumericValueSettable for ControlMatchers {
 }
 
 impl WithNumericValue for ControlMatchers {
-    type ValueT = BaseNumT;
+    type ValueT = BaseIntNumT;
 
     fn get_numeric_value(&self) -> Self::ValueT {
         match self {
             #[cfg(feature = "midi")]
-            ControlMatchers::Midi(m) => m.get_numeric_value(),
+            ControlMatchers::Midi(m) => m.get_numeric_value() as Self::ValueT,
             ControlMatchers::Hid(h) => h.get_numeric_value(),
         }
     }
 }
 
 impl WithLastKnownIO for ControlMatchers {
-    type LastKnownIOValueT = BaseNumT;
-    fn get_last_known_io(&self) -> BaseNumT {
+    type LastKnownIOValueT = BaseIntNumT;
+    fn get_last_known_io(&self) -> Self::LastKnownIOValueT {
         match self {
             #[cfg(feature = "midi")]
-            ControlMatchers::Midi(m) => m.get_last_known_io(),
+            ControlMatchers::Midi(m) => m.get_last_known_io() as Self::LastKnownIOValueT,
             ControlMatchers::Hid(h) => h.get_last_known_io(),
         }
     }
@@ -70,7 +70,7 @@ impl WithLastKnownIO for ControlMatchers {
 
 impl WithLastKnownIOSettable for ControlMatchers {
     type LastKnownIOSettableValueT = <Self as WithLastKnownIO>::LastKnownIOValueT;
-    fn set_last_known_io(&self, v: BaseNumT) {
+    fn set_last_known_io(&self, v: Self::LastKnownIOSettableValueT) {
         match self {
             #[cfg(feature = "midi")]
             ControlMatchers::Midi(m) => m.set_last_known_io(v),
@@ -115,15 +115,15 @@ impl ControlMatchers {
         }
     }
 
-    pub(crate) fn get_interval(&self) -> NumInterval<BaseNumT> {
+    pub(crate) fn get_interval(&self) -> NumInterval<BaseIntNumT> {
         match &self {
             #[cfg(feature = "midi")]
-            ControlMatchers::Midi(cm) => cm.range,
+            ControlMatchers::Midi(cm) => cm.range.cast::<_>().unwrap(),
             ControlMatchers::Hid(cm) => cm.range,
         }
     }
 
-    pub(crate) fn _get_type(&self) -> MappedCtls {
+    pub(crate) fn get_type(&self) -> MappedCtls {
         match self {
             #[cfg(feature = "midi")]
             ControlMatchers::Midi(cm) => cm.midi_message.r#type.into(),

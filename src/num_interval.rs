@@ -426,6 +426,7 @@ impl<T: NumIntervalValue> NumInterval<T> {
         Self { from, to }
     }
 
+    #[allow(unused)]
     pub(crate) fn trunc(&self) -> Self
     where
         T: Float,

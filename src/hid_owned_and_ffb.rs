@@ -6,14 +6,14 @@ use tokio_util::future::FutureExt;
 
 use crate::num_interval::{OutOfRangePolicy, SYMM_UNIT_INTERVAL};
 
-use crate::base_num::BaseNumT;
+use crate::base_num::{BaseIntNumT, BaseNumT};
 use crate::device_and_device_manager::DeviceEvent;
 use crate::filters::OneEuroFilter;
 use crate::hid_device::{
     DeviceControlStates, DeviceThreadCmd, HidDeviceEvent, OwnedVirtualHIDDeviceThreadIO,
     set_hid_control_virtual_owned_device,
 };
-use crate::hid_device::{HID_AXIS_MAX_INTERVAL, HidEvent};
+use crate::hid_device::{HID_AXIS_MAX_INTERVAL_INT, HidEvent};
 use crate::num_interval::{NumInterval, from_type_interval_to_symm_unit_clamping, from_type_interval_to_unit_clamping};
 use crate::schemas_common::ObjId;
 use std::collections::BTreeMap;
@@ -46,7 +46,7 @@ struct FfEffectEnvelope {
 }
 
 struct FfEffectPlaybackInfo {
-    play_counter: i32,
+    play_counter: BaseIntNumT,
     played_since: Instant,
     #[allow(dead_code)]
     prev_out: BaseNumT,
@@ -64,7 +64,7 @@ fn log_time_instant_calc_overflow_and_get_default() -> std::time::Instant {
 }
 
 impl FfEffectPlaybackInfo {
-    fn new(play_count: i32, now: Instant, replay: &FfEffectReplayInfo) -> Self {
+    fn new(play_count: BaseIntNumT, now: Instant, replay: &FfEffectReplayInfo) -> Self {
         Self {
             play_counter: play_count,
             played_since: now,
@@ -362,7 +362,7 @@ fn upload_effect(
 
 fn set_played(
     effect_index: FfIndexT,
-    play_count: i32,
+    play_count: BaseIntNumT,
     uploaded_effects_buffer: &[Option<FfEffect>],
     played_effects: &mut PlayedEffects,
     debug_ff: bool,
@@ -489,7 +489,7 @@ pub(crate) async fn owned_hid_device_thread(
         OneEuroFilter::new(0.0 /* TODO: Should be relevant axis init value */, Instant::now()),
     ];
     let mut jk_axis_velocities = [0.0 as BaseNumT, 0.0];
-    let mut jk_axis_pos_filtered = [0.0 as BaseNumT, 0.0];
+    let mut jk_axis_pos_symm_norm_filtered = [0.0 as BaseNumT, 0.0];
 
     let mut ticker = tokio::time::interval(Duration::from_millis(16));
     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -501,30 +501,30 @@ pub(crate) async fn owned_hid_device_thread(
 
                 for axis_idx in AXIS_IDX_LIST {
                     // dbg!(owned_virtual_device_thread_io.axis_pos_symm_norm[axis_idx].load(Ordering::Relaxed));
-                    jk_axis_pos_filtered[axis_idx] = jk_axis_pos_filters[axis_idx].filter(
+                    jk_axis_pos_symm_norm_filtered[axis_idx] = jk_axis_pos_filters[axis_idx].filter(
                         SYMM_UNIT_INTERVAL.map_from(
                             ctl_states[owned_virtual_device_thread_io.ffb_axis_info[axis_idx].0 as usize].load(Ordering::Relaxed) as BaseNumT,
-                            &owned_virtual_device_thread_io.ffb_axis_info[axis_idx].1,
-                            OutOfRangePolicy::Clamp),
+                            &owned_virtual_device_thread_io.ffb_axis_info[axis_idx].1.cast::<_>().unwrap(),
+                            OutOfRangePolicy::Clamp) as BaseNumT,
                         Instant::now(),
                         40.0,
                         0.007,
                         2.0,
-                    ) ;
+                    )  ;
                     jk_axis_velocities[axis_idx] = jk_axis_pos_filters[0].get_dx_prev() * JK_AXIS_VEL_SENS_FACTOR;
                 }
 
                 let play_sums = play(
                     &mut played_effects,
                     &uploaded_effects_buffer,
-                    jk_axis_pos_filtered,
+                    jk_axis_pos_symm_norm_filtered,
                     jk_axis_velocities,
                     debug_ff,
                 );
 
                 for axis_idx in AXIS_IDX_LIST {
                     if let Some(tx) = &mut external_notification_tx
-                        && play_sums[axis_idx] != owned_virtual_device_thread_io.force_sum[axis_idx].load(Ordering::Relaxed) as BaseNumT
+                        && play_sums[axis_idx] != owned_virtual_device_thread_io.force_sum_symm_norm[axis_idx].load(Ordering::Relaxed) as BaseNumT
                     {
                         let _ = tx.send(DeviceEvent {
                             device_id: virtual_device_id,
@@ -534,7 +534,7 @@ pub(crate) async fn owned_hid_device_thread(
                                 } else {
                                     crate::mapped_controls::MappedCtls::ForceFeedbackY
                                 },
-                                value: HID_AXIS_MAX_INTERVAL.map_from(
+                                value: HID_AXIS_MAX_INTERVAL_INT.map_from(
                                     play_sums[axis_idx],
                                     &SYMM_UNIT_INTERVAL,
                                     crate::num_interval::OutOfRangePolicy::WarnIfDebugAndClamp,
@@ -543,7 +543,7 @@ pub(crate) async fn owned_hid_device_thread(
                         }).await.inspect_err(|e| log::error!("{e}"));
                     }
                     // --------------------------
-                    owned_virtual_device_thread_io.force_sum[axis_idx].store(play_sums[axis_idx] as BaseNumT, Ordering::Release);
+                    owned_virtual_device_thread_io.force_sum_symm_norm[axis_idx].store(play_sums[axis_idx] as BaseNumT, Ordering::Release);
                     // --------------------------
                     ctl_states[if axis_idx == X_AXIS_IDX {
                         crate::mapped_controls::MappedCtls::ForceFeedbackX
@@ -551,11 +551,11 @@ pub(crate) async fn owned_hid_device_thread(
                         crate::mapped_controls::MappedCtls::ForceFeedbackY
                     } as usize]
                         .store(
-                            HID_AXIS_MAX_INTERVAL.map_from(
+                            HID_AXIS_MAX_INTERVAL_INT.cast::<BaseNumT>().unwrap().map_from(
                                 play_sums[axis_idx],
                                 &SYMM_UNIT_INTERVAL,
                                 crate::num_interval::OutOfRangePolicy::WarnIfDebugAndClamp,
-                            ) as BaseNumT,
+                            ) as BaseIntNumT,
                             Ordering::Relaxed,
                         );
                 }
@@ -574,23 +574,23 @@ pub(crate) async fn owned_hid_device_thread(
             Some(Ok(event)) =  platform_device_stream.next_event().with_cancellation_token(&stop_token) => {
                 // dbg!("C");
                 match event.destructure() {
-                    evdev::EventSummary::ForceFeedbackStatus(ffevent, ffeffect_status_code, i32val) => {
+                    evdev::EventSummary::ForceFeedbackStatus(ffevent, ffeffect_status_code, val) => {
                         if debug_ff {
                             log::warn!(
                                 "[w] FFB STATUS event, ignoring, unmplemented: {:?}, STATUS CODE: {:?}. VAL: {}",
                                 ffevent,
                                 ffeffect_status_code,
-                                i32val
+                                val
                             );
                         }
                     }
-                    evdev::EventSummary::Repeat(repeat_event, repeat_code, i32val) => {
+                    evdev::EventSummary::Repeat(repeat_event, repeat_code, val) => {
                         if debug_ff {
                             log::warn!(
                                 "[w] FFB REPEAT event, ignoring, unmplemented: {:?}, STATUS CODE: {:?}. VAL: {}",
                                 repeat_event,
                                 repeat_code,
-                                i32val
+                                val
                             );
                         }
                     }
@@ -599,16 +599,16 @@ pub(crate) async fn owned_hid_device_thread(
                         ffeffect_code,
                         /* "the ``code'' actually needs to be interpreted for this type of message
                         as ``uploaded effect id/index''. Are your towels still with you?*/
-                        i32val, /*
+                        val, /*
                                     0 is stop.
-                                    >= 1 && < i32::MAX is play this number of times.
-                                    i32::MAX is used to play "indefinitely".
+                                    >= 1 && < BaseIntNumT::MAX is play this number of times.
+                                    BaseIntNumT::MAX is used to play "indefinitely".
                                 */
                     ) => {
                         if debug_ff {
                             log::debug!("[i] FF PLAY|STOP REQUEST: {:?}", ffevent);
                         }
-                        match evdev::FFStatusCode(i32val as u16) {
+                        match evdev::FFStatusCode(val as u16) {
                             evdev::FFStatusCode::FF_STATUS_STOPPED => {
                                 set_stopped(
                                     ffeffect_code.to_index() as FfIndexT,
@@ -617,19 +617,19 @@ pub(crate) async fn owned_hid_device_thread(
                                     debug_ff,
                                 );
                             }
-                            _ if i32val >= 1 => {
+                            _ if val >= 1 => {
                                 if debug_ff {
-                                    if i32val == i32::MAX {
-                                        log::debug!("[i] FF PLAY REQUEST: client uses i32::MAX as a count.");
+                                    if val == i32::MAX {
+                                        log::debug!("[i] FF PLAY REQUEST: client uses BaseIntNumT::MAX as a count.");
                                     } else {
                                         log::debug!(
-                                            "[i] FF PLAY REQUEST: client uses 1 <= {i32val} < i32::MAX as a count."
+                                            "[i] FF PLAY REQUEST: client uses 1 <= {val} < BaseIntNumT::MAX as a count."
                                         );
                                     }
                                 }
                                 set_played(
                                     ffeffect_code.to_index() as FfIndexT,
-                                    i32val,
+                                    val as BaseIntNumT,
                                     &uploaded_effects_buffer,
                                     &mut played_effects,
                                     debug_ff,
@@ -643,7 +643,7 @@ pub(crate) async fn owned_hid_device_thread(
                             }
                         }
                     }
-                    evdev::EventSummary::UInput(uinput_event, uinput_code, _i32val) => {
+                    evdev::EventSummary::UInput(uinput_event, uinput_code, _val) => {
                         match uinput_code {
                             evdev::UInputCode::UI_FF_UPLOAD => {
                                 let mut eff = platform_device_stream

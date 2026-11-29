@@ -1,4 +1,4 @@
-use crate::base_num::BaseNumT;
+use crate::base_num::{BaseIntNumT, BaseNumT};
 use crate::config::MAX_DEVICE_EVENT_QUEUE_DEPTH;
 use crate::interner::get_interned_str;
 
@@ -56,7 +56,7 @@ impl HidManager {
         &self,
         device_key: &str,
         ctl_key: &str,
-        value: BaseNumT,
+        value: BaseIntNumT,
         _silent: bool,
     ) {
         if self.debug.is_hi() {
@@ -86,14 +86,14 @@ impl HidManager {
             });
     }
 
-    pub(crate) fn _get_control_value(&self, device_key: &str, ctl_key: &str) -> BaseNumT {
+    pub(crate) fn _get_control_value(&self, device_key: &str, ctl_key: &str) -> BaseIntNumT {
         if let Some(devices) = self.device_key_to_devices.borrow().get(device_key)
             && let Some(ctl) = devices[0].1.controls.get(ctl_key)
         {
             return devices[0].0.borrow().get_control_value_cached(ctl.r#type);
         }
         log::warn!("Trying to get control value of unopened device  {device_key} / {ctl_key:?}");
-        0.0
+        0
     }
 
     pub(crate) fn _get_device_id_by_cfg_key(&self, key: &str) -> ObjId {
@@ -572,7 +572,7 @@ impl DeviceManagerCommon for HidManager {
         .collect()
     }
 
-    fn set_control_matcher_and_broadcast(&self, device_key: &str, ctl_key: &str, value: BaseNumT, silent: bool) {
+    fn set_control_matcher_and_broadcast(&self, device_key: &str, ctl_key: &str, value: BaseIntNumT, silent: bool) {
         self.set_control_matcher_and_broadcast(device_key, ctl_key, value, silent);
     }
 

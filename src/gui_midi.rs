@@ -3,7 +3,7 @@ use crate::gui_common::{GuiDeviceClassifications, draw_regex_editor};
 use crate::gui_device::{GuiInDeviceCfg, draw_create_control_matcher_gui};
 use crate::gui_value::GuiInInterval;
 use crate::mapped_controls::{MappedCtls, MappedCtlsMidi};
-use crate::midi::{AvailableMidiDeviceInfo, MIDIv1_CONTROL_RANGE, MIDIv1_PITCH_WHEEL_RANGE};
+use crate::midi::{AvailableMidiDeviceInfo, MIDIv1_CONTROL_INTERVAL, MIDIv1_PITCH_WHEEL_INTERVAL};
 use crate::schemas_common::WithRuntimeId;
 use crate::schemas_control_matcher::ControlMatchers;
 use crate::schemas_midi::{
@@ -187,9 +187,9 @@ impl<'s> DrawEgui<'s> for MidiControlMatcherCfg {
                 changed |= self.range.egui(
                     GuiInInterval::Edit {
                         max_range: if self.midi_message.r#type == MappedCtlsMidi::PitchWheel {
-                            MIDIv1_PITCH_WHEEL_RANGE
+                            MIDIv1_PITCH_WHEEL_INTERVAL.make_range_inclusive()
                         } else {
-                            MIDIv1_CONTROL_RANGE
+                            MIDIv1_CONTROL_INTERVAL.make_range_inclusive()
                         },
                         from_label: "From: ",
                         to_label: "To: ",
@@ -199,7 +199,7 @@ impl<'s> DrawEgui<'s> for MidiControlMatcherCfg {
                     ui,
                 );
 
-                self.range = self.range.trunc().sanitize_and_sort();
+                self.range = self.range.sanitize_and_sort();
             });
         }
         ui.separator();

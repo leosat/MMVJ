@@ -12,7 +12,12 @@ use num_traits::Zero;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::{base_num::BaseNumT, device_and_device_manager::WithDeviceClassification, mapped_controls::MappedCtls};
+use crate::{
+    base_num::{BaseIntNumT, BaseNumT},
+    device_and_device_manager::WithDeviceClassification,
+    mapped_controls::MappedCtls,
+    num_interval::NumInterval,
+};
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct ObjId(usize);
@@ -109,6 +114,10 @@ pub(crate) fn is_zero(v: &BaseNumT) -> bool {
     v.is_zero()
 }
 
+pub(crate) fn is_zero_base_int(v: &BaseIntNumT) -> bool {
+    v.is_zero()
+}
+
 pub(crate) fn default_true() -> bool {
     true
 }
@@ -120,6 +129,46 @@ pub(crate) const fn default_false() -> bool {
 pub(crate) const fn default_one() -> BaseNumT {
     1.0
 }
+
+// ------------------------
+
+pub(crate) fn deserialize_lenient_int<'de, D>(deserializer: D) -> Result<BaseIntNumT, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum IntOrFloat {
+        Int(BaseIntNumT),
+        Float(f32),
+    }
+
+    match IntOrFloat::deserialize(deserializer)? {
+        IntOrFloat::Int(i) => Ok(i),
+        IntOrFloat::Float(f) => Ok(f as BaseIntNumT),
+    }
+}
+
+// ----------------------------
+
+pub(crate) fn deserialize_lenient_int_range<'de, D>(deserializer: D) -> Result<NumInterval<BaseIntNumT>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum IntOrFloat {
+        Int(NumInterval<BaseIntNumT>),
+        Float(NumInterval<BaseNumT>),
+    }
+
+    match IntOrFloat::deserialize(deserializer)? {
+        IntOrFloat::Int(i) => Ok(i),
+        IntOrFloat::Float(f) => Ok(f.cast::<_>().unwrap()),
+    }
+}
+
+// ---------------------------------------
 
 pub(crate) trait MarkedAsFromPredefinedControl {
     fn set_from_predefined_control_marker(&mut self, v: String);

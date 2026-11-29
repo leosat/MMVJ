@@ -1,12 +1,15 @@
 use std::ops::RangeInclusive;
 
 use eframe::egui;
+use eframe::emath::Numeric;
 use egui::scroll_area::ScrollSource;
 
 use crate::config::WithSelfSanitize;
 use crate::gui_common::{GuiCmd, bool_to_simple_change_gui_cmd, draw_button_to_window};
 use crate::gui_transform_step::GuiInCommon;
+use crate::hid_device::HID_AXIS_MAX_INTERVAL_INT;
 use crate::mapping::MappingEngineCmd;
+use crate::num_interval::NumIntervalValue;
 use crate::relativity::Relativity;
 
 use crate::schemas_common::WithRuntimeId;
@@ -23,7 +26,6 @@ use crate::{
     device_and_device_manager::WithDeviceClassification,
     gui_common::{DrawEgui, GuiInKinds},
     gui_mapping::ValueUsageContext,
-    hid_device::HID_AXIS_MAX_RANGE,
     num_interval::NumInterval,
     schemas_cfg::{DevicesCfgNew, VariablesCfg},
     schemas_control_matcher::ControlMatchers,
@@ -97,19 +99,23 @@ impl<'s> DrawEgui<'s> for DynValueRefs {
 
 // ----------------
 
-pub(crate) enum GuiInInterval<'s> {
+pub(crate) enum GuiInInterval<'s, NumT: eframe::emath::Numeric> {
     Edit {
-        max_range: RangeInclusive<BaseNumT>,
+        max_range: RangeInclusive<NumT>,
         from_label: &'s str,
         to_label: &'s str,
         sanitize_and_sort: bool,
+        #[allow(unused)]
         truncate: bool,
     },
     Display,
 }
 
-impl<'s> DrawEgui<'s> for NumInterval<BaseNumT> {
-    type In = GuiInInterval<'s>;
+impl<'s, T> DrawEgui<'s> for NumInterval<T>
+where
+    T: NumIntervalValue + eframe::emath::Numeric,
+{
+    type In = GuiInInterval<'s, T>;
     type Out = bool;
 
     fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
@@ -120,7 +126,7 @@ impl<'s> DrawEgui<'s> for NumInterval<BaseNumT> {
                 from_label,
                 to_label,
                 sanitize_and_sort,
-                truncate,
+                truncate: _,
             } => {
                 if !from_label.is_empty() {
                     ui.label(from_label);
@@ -144,9 +150,9 @@ impl<'s> DrawEgui<'s> for NumInterval<BaseNumT> {
                     *self = self.sanitize_and_sort();
                 }
 
-                if truncate {
-                    *self = self.trunc();
-                }
+                // if truncate {
+                //     *self = self.trunc();
+                // }
             }
             GuiInInterval::Display => {
                 ui.label(format!("{}", self));
@@ -164,7 +170,8 @@ where
     TfmT: TfmPolicyIface,
     SanPolicyT: PortSanPolicy<PortInnerT> + GuiSanInfo<PortInnerT>,
     PortInnerT: ValueIface + DrawEgui<'s, In = GuiInValue<'s>, Out = Option<GuiCmd>> + TfmPolicyDefaultChoice,
-    NumInterval<<PortInnerT as WithNumericValue>::ValueT>: DrawEgui<'s, In = GuiInInterval<'s>, Out = bool>,
+    NumInterval<<PortInnerT as WithNumericValue>::ValueT>:
+        DrawEgui<'s, In = GuiInInterval<'s, <PortInnerT as WithNumericValue>::ValueT>, Out = bool>,
     BaseNumT: From<<PortInnerT as WithNumericValue>::ValueT>,
     <PortInnerT as WithNumericValue>::ValueT: From<BaseNumT>,
 {
@@ -233,8 +240,11 @@ where
     <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT: eframe::emath::Numeric,
     <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
     SanPolicyT: GuiSanInfo<<PortT as ValuePortIface>::InnerT>,
-    NumInterval<<<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT>:
-        DrawEgui<'s, In = GuiInInterval<'s>, Out = bool>,
+    NumInterval<<<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT>: DrawEgui<
+            's,
+            In = GuiInInterval<'s, <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT>,
+            Out = bool,
+        >,
     BaseNumT: From<<<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT>,
 {
     let mut gui_out = None;
@@ -301,7 +311,8 @@ where
 
                                 if remap_to.egui(
                                     GuiInInterval::Edit {
-                                        max_range: BaseNumT::MIN..=BaseNumT::MAX, // port.get_max_interval().cast().unwrap().make_range_inclusive(),
+                                        max_range: <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT::MIN
+                                            ..=<<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT::MAX,
                                         from_label: "",
                                         to_label: "",
                                         sanitize_and_sort: true,
@@ -456,7 +467,8 @@ pub(crate) fn draw_egui_for_a_value<'s, ValueT>(
 ) -> Option<GuiCmd>
 where
     ValueT: ValueIface + From<ValueTargets>,
-    NumInterval<<ValueT as WithNumericValue>::ValueT>: DrawEgui<'s, Out = bool, In = GuiInInterval<'s>>,
+    NumInterval<<ValueT as WithNumericValue>::ValueT>:
+        DrawEgui<'s, Out = bool, In = GuiInInterval<'s, <ValueT as WithNumericValue>::ValueT>>,
     <ValueT as WithNumericValue>::ValueT: eframe::emath::Numeric,
 {
     match &gui_in {
@@ -503,7 +515,7 @@ where
                 let mut interval = this.get_interval();
                 if interval.egui(
                     GuiInInterval::Edit {
-                        max_range: HID_AXIS_MAX_RANGE,
+                        max_range: HID_AXIS_MAX_INTERVAL_INT.cast::<_>().unwrap().make_range_inclusive(),
                         from_label: "",
                         to_label: "",
                         sanitize_and_sort: true,
@@ -604,7 +616,7 @@ impl<'s> DrawEgui<'s> for VariableCfg {
                 ui.label("Range: ");
                 changed |= self.interval_mut().egui(
                     GuiInInterval::Edit {
-                        max_range: HID_AXIS_MAX_RANGE,
+                        max_range: HID_AXIS_MAX_INTERVAL_INT.cast::<_>().unwrap().make_range_inclusive(),
                         from_label: "From: ",
                         to_label: "To: ",
                         sanitize_and_sort: true,

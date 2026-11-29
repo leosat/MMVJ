@@ -4,6 +4,7 @@ use enumflags2::bitflags;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::base_num::BaseIntNumT;
 use crate::base_num::BaseNumT;
 
 use crate::schemas_common::ObjId;
@@ -132,7 +133,7 @@ pub(crate) trait DeviceManagerCommon {
         filter: Option<Self::DeviceKindFilterT>,
     ) -> anyhow::Result<()>;
     fn enumerate_available_devices(&self, filter: Option<Self::DeviceKindFilterT>) -> Vec<Self::AvailableDeviceInfoT>;
-    fn set_control_matcher_and_broadcast(&self, dev_key: &str, ctl_key: &str, value: BaseNumT, silent: bool);
+    fn set_control_matcher_and_broadcast(&self, dev_key: &str, ctl_key: &str, value: BaseIntNumT, silent: bool);
     fn destroy_virtual_device_if_exists(&self, device_key: &str);
     fn stop(&self, mode: DeviceManagerStopMode) -> anyhow::Result<()>;
 }

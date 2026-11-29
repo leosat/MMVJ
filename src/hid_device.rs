@@ -1,4 +1,5 @@
 use crate::base_num::BaseAtomicT;
+use crate::base_num::BaseIntNumT;
 use crate::base_num::BaseNumT;
 use crate::config::MAX_DEVICE_EVENT_QUEUE_DEPTH;
 use crate::debug::DebugLevel;
@@ -28,6 +29,7 @@ use crate::schemas_hid::default_ffb_axis_y;
 use anyhow::Context;
 use crossbeam_utils::CachePadded;
 
+use crate::base_num::BaseAtomicIntNumT;
 use enumflags2::BitFlags;
 use evdev::AbsInfo;
 use evdev::AttributeSet;
@@ -59,7 +61,7 @@ pub(crate) type HidDeviceEvent = DeviceEvent<HidEvent>;
 #[derive(Debug)]
 pub(crate) enum DeviceThreadCmd {
     SetExternalNotification(tokio::sync::mpsc::Sender<HidDeviceEvent>),
-    SetControlValue(MappedCtls, BaseNumT),
+    SetControlValue(MappedCtls, BaseIntNumT),
     Grab,
     UnGrab,
 }
@@ -68,7 +70,7 @@ pub(crate) enum DeviceThreadCmd {
 #[derive(Debug, Clone)]
 pub(crate) struct HidEvent {
     pub(crate) control_type: MappedCtls,
-    pub(crate) value: BaseNumT,
+    pub(crate) value: BaseIntNumT,
 }
 //----------------------------------------------------------
 
@@ -86,13 +88,14 @@ pub(crate) struct HidVirtualDeviceCreationSpec {
 // https://manpages.debian.org/testing/joystick/evdev-joystick.1.en.html
 // joysticks are expected to produce values between -32767 and 32767 for axes, with 0 meaning the joystick is centred
 #[allow(dead_code)]
-pub(crate) const HID_AXIS_MAX_INTERVAL: NumInterval<BaseNumT> = NumInterval::<BaseNumT> {
-    from: i16::MIN as BaseNumT,
-    to: i16::MAX as BaseNumT,
+pub(crate) const HID_AXIS_MAX_INTERVAL_INT: NumInterval<BaseIntNumT> = NumInterval::<BaseIntNumT> {
+    from: i16::MIN as BaseIntNumT,
+    to: i16::MAX as BaseIntNumT,
 };
 
 #[allow(dead_code)]
-pub(crate) const HID_AXIS_MAX_RANGE: std::ops::RangeInclusive<BaseNumT> = HID_AXIS_MAX_INTERVAL.make_range_inclusive();
+pub(crate) const HID_AXIS_MAX_RANGE_INT: std::ops::RangeInclusive<BaseIntNumT> =
+    HID_AXIS_MAX_INTERVAL_INT.make_range_inclusive();
 
 pub(crate) const _MOUSE_LOWRES_CONTROL_INTERVAL: NumInterval<BaseNumT> = NumInterval::<BaseNumT> {
     from: -127.0,
@@ -112,19 +115,19 @@ pub(crate) const _MOUSE_HIRES_CONTROL_RANGE: std::ops::RangeInclusive<BaseNumT> 
 
 #[derive(Debug)]
 pub(crate) struct OwnedVirtualHIDDeviceThreadIO {
-    pub(crate) force_sum: Arc<[CachePadded<BaseAtomicT>; 2]>,
-    pub(crate) ffb_axis_info: [(MappedCtls, NumInterval<BaseNumT>); 2],
+    pub(crate) force_sum_symm_norm: Arc<[CachePadded<BaseAtomicT>; 2]>,
+    pub(crate) ffb_axis_info: [(MappedCtls, NumInterval<BaseIntNumT>); 2],
 }
 
 impl OwnedVirtualHIDDeviceThreadIO {
     fn new(cfg: &HidDeviceCfg) -> Self {
         Self {
-            force_sum: if let Some(ff) = cfg.virtual_device_force_feedback_info_ref() {
+            force_sum_symm_norm: if let Some(ff) = cfg.virtual_device_force_feedback_info_ref() {
                 {
-                    ff.ffb_sum_xy
+                    ff.ffb_sum_xy_symm_norm
                         .iter()
                         .for_each(|v| v.store(0.0, std::sync::atomic::Ordering::Relaxed));
-                    ff.ffb_sum_xy.clone()
+                    ff.ffb_sum_xy_symm_norm.clone()
                 }
             } else {
                 Arc::default()
@@ -139,7 +142,7 @@ impl OwnedVirtualHIDDeviceThreadIO {
                                 .iter()
                                 .find(|ctl| ctl.1.r#type == ff.cond_effects_axis_x)
                                 .map(|ctl| ctl.1.range)
-                                .unwrap_or(HID_AXIS_MAX_INTERVAL),
+                                .unwrap_or(HID_AXIS_MAX_INTERVAL_INT),
                         ),
                         (
                             ff.cond_effects_axis_y,
@@ -147,19 +150,19 @@ impl OwnedVirtualHIDDeviceThreadIO {
                                 .iter()
                                 .find(|ctl| ctl.1.r#type == ff.cond_effects_axis_y)
                                 .map(|ctl| ctl.1.range)
-                                .unwrap_or(HID_AXIS_MAX_INTERVAL),
+                                .unwrap_or(HID_AXIS_MAX_INTERVAL_INT),
                         ),
                     ]
                 })
                 .unwrap_or([
-                    (default_ffb_axis_x(), HID_AXIS_MAX_INTERVAL),
-                    (default_ffb_axis_y(), HID_AXIS_MAX_INTERVAL),
+                    (default_ffb_axis_x(), HID_AXIS_MAX_INTERVAL_INT),
+                    (default_ffb_axis_y(), HID_AXIS_MAX_INTERVAL_INT),
                 ]),
         }
     }
 }
 
-pub(crate) type DeviceControlStates = [CachePadded<BaseAtomicT>; MappedCtls::Unhandled as usize];
+pub(crate) type DeviceControlStates = [CachePadded<BaseAtomicIntNumT>; MappedCtls::Unhandled as usize];
 // Vec<CachePadded<AtomicF32>>;
 pub(crate) type DeviceComm = (
     tokio::sync::mpsc::Receiver<DeviceThreadCmd>,
@@ -581,7 +584,7 @@ impl HidDevice {
                         ctl_intervals[ctl as usize].from = abs_info.minimum as BaseNumT;
                         ctl_intervals[ctl as usize].to = abs_info.maximum as BaseNumT;
                         ctl_states[ctl as usize]
-                            .store(abs_info.value as BaseNumT, std::sync::atomic::Ordering::Relaxed);
+                            .store(abs_info.value as BaseIntNumT, std::sync::atomic::Ordering::Relaxed);
                         if debug.is_on() {
                             log::debug!(
                                 "Abs info for {device_path:?} axis {} {:?}",
@@ -650,7 +653,7 @@ impl HidDevice {
 
     pub(crate) fn ff_get_x_sum_symm_norm(&self) -> BaseNumT {
         if let Some(io) = &self.owned_virtual_device_thread_io {
-            io.force_sum[X_AXIS_IDX].load(std::sync::atomic::Ordering::Relaxed) as BaseNumT
+            io.force_sum_symm_norm[X_AXIS_IDX].load(std::sync::atomic::Ordering::Relaxed) as BaseNumT
         } else {
             0.0
         }
@@ -658,7 +661,7 @@ impl HidDevice {
 
     pub(crate) fn ff_get_y_sum_symm_norm(&self) -> BaseNumT {
         if let Some(io) = &self.owned_virtual_device_thread_io {
-            io.force_sum[Y_AXIS_IDX].load(std::sync::atomic::Ordering::Relaxed) as BaseNumT
+            io.force_sum_symm_norm[Y_AXIS_IDX].load(std::sync::atomic::Ordering::Relaxed) as BaseNumT
         } else {
             0.0
         }
@@ -697,7 +700,7 @@ impl HidDevice {
                 device_id: opened_device_id,
                 data: HidEvent {
                     control_type,
-                    value: event.value() as BaseNumT,
+                    value: event.value() as BaseIntNumT,
                 },
             }
             .into()
@@ -773,13 +776,13 @@ impl HidDevice {
     }
 }
 
-pub(crate) fn control_value_to_evdev_event(control_type: MappedCtls, control_value: BaseNumT) -> InputEvent {
+pub(crate) fn control_value_to_evdev_event(control_type: MappedCtls, control_value: BaseIntNumT) -> InputEvent {
     if control_type.is_button() || control_type.is_key() {
         InputEvent::new(
             evdev::EventType::KEY.0,
             control_type.into(),
-            if control_value == 0.0 { 0 } else { 1 }, // We may map arbitrary floating point values to button and
-                                                      // we count any non-zero one as "button on", that is value 1.
+            control_value as i32, // if control_value == 0.0 { 0 } else { 1 }, // We may map arbitrary floating point values to button and
+                                  //                                           // we count any non-zero one as "button on", that is value 1.
         )
     } else if control_type.is_absolute() {
         InputEvent::new(evdev::EventType::ABSOLUTE.0, control_type.into(), control_value as i32)
@@ -794,7 +797,7 @@ pub(crate) fn control_value_to_evdev_event(control_type: MappedCtls, control_val
 pub(crate) fn set_hid_control_unowned_device(
     device: &mut evdev::Device,
     control_type: MappedCtls,
-    control_value: BaseNumT,
+    control_value: BaseIntNumT,
 ) {
     if device
         .send_events(&[
@@ -810,7 +813,7 @@ pub(crate) fn set_hid_control_unowned_device(
 pub(crate) fn set_hid_control_virtual_owned_device(
     device: &mut VirtualDevice,
     control_type: MappedCtls,
-    control_value: BaseNumT,
+    control_value: BaseIntNumT,
 ) {
     if device
         .emit(&[control_value_to_evdev_event(control_type, control_value)])
@@ -833,8 +836,8 @@ fn test_virtual_joystick_internal(with_ff: bool) {
                     controls.insert(String::from("X"), {
                         let mut control = HidControlMatcherCfg::default();
                         control.r#type = MappedCtls::AbsX;
-                        control.range = HID_AXIS_MAX_INTERVAL;
-                        control.initial_value = 42.0;
+                        control.range = HID_AXIS_MAX_INTERVAL_INT;
+                        control.initial_value = 42;
                         control
                     });
                     controls
@@ -846,7 +849,7 @@ fn test_virtual_joystick_internal(with_ff: bool) {
                     bus: Default::default(),
                     force_feedback: if with_ff {
                         Some(HIDDeviceForceFeedbackCfg {
-                            ffb_sum_xy: Default::default(),
+                            ffb_sum_xy_symm_norm: Default::default(),
                             enabled: Default::default(),
                             effects: vec![HidFfEffect::Constant],
                             max_effects: 16,
@@ -877,15 +880,15 @@ fn test_virtual_joystick_internal(with_ff: bool) {
     dbg!("Sleeping 1 second before infinite loop...");
     std::thread::sleep(Duration::from_secs_f32(1.0));
 
-    let scale = 1000.0;
-    let mut dir = 1.0;
-    let mut current = 0.0;
+    let scale = 1000;
+    let mut dir = 1;
+    let mut current = 0;
     loop {
         vjk.set_control_value(MappedCtls::AbsX, (current + dir * scale));
-        if vjk.get_control_value_cached(MappedCtls::AbsX) <= HID_AXIS_MAX_INTERVAL.from
-            || vjk.get_control_value_cached(MappedCtls::AbsX) >= HID_AXIS_MAX_INTERVAL.to
+        if vjk.get_control_value_cached(MappedCtls::AbsX) as BaseIntNumT <= HID_AXIS_MAX_INTERVAL_INT.from
+            || vjk.get_control_value_cached(MappedCtls::AbsX) as BaseIntNumT >= HID_AXIS_MAX_INTERVAL_INT.to
         {
-            dir *= -1.0;
+            dir *= -1;
         }
         current = vjk.get_control_value_cached(MappedCtls::AbsX);
         if let Ok(v) = notification_rx.try_recv() {
@@ -903,11 +906,11 @@ async fn test_virtual_joystick() {
 }
 
 impl HidDevice {
-    pub(crate) fn get_control_value_cached(&self, control: MappedCtls) -> BaseNumT {
-        self.ctl_states[control as usize].load(std::sync::atomic::Ordering::Relaxed) as BaseNumT
+    pub(crate) fn get_control_value_cached(&self, control: MappedCtls) -> BaseIntNumT {
+        self.ctl_states[control as usize].load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    pub(crate) fn set_control_value(&mut self, control: MappedCtls, value: BaseNumT) {
+    pub(crate) fn set_control_value(&mut self, control: MappedCtls, value: BaseIntNumT) {
         self.ctl_states[control as usize].store(value, std::sync::atomic::Ordering::Relaxed);
 
         if branches::likely(self.is_owning()) {

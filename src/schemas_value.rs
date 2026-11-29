@@ -15,7 +15,7 @@ use std::{
     },
 };
 
-use crate::{config::WithSelfSanitize, relativity::Relativity};
+use crate::{base_num::BaseIntNumT, config::WithSelfSanitize, relativity::Relativity};
 use crate::{mapping::WithMappingTriggerPredicate, num_interval::ZERO_INTERVAL};
 use crate::{
     num_interval::UNIT_INTERVAL,
@@ -601,7 +601,7 @@ impl ToString for &DynValueRefs {
 impl WithNumInterval for DynValueRefs {
     fn get_interval(&self) -> NumInterval<Self::ValueT> {
         match self {
-            DynValueRefs::DeviceControlMatcher(d) => d.control_matcher.get_interval(),
+            DynValueRefs::DeviceControlMatcher(d) => d.control_matcher.get_interval().cast::<_>().unwrap(),
             DynValueRefs::Variable(v) => v.variable.get_interval(),
         }
     }
@@ -624,7 +624,7 @@ impl WithNumInterval for ValueSrcs {
         match self {
             Self::Static(s) => *s.interval,
             Self::Dynamic(dvr) => match dvr {
-                DynValueRefs::DeviceControlMatcher(d) => d.control_matcher.get_interval(),
+                DynValueRefs::DeviceControlMatcher(d) => d.control_matcher.get_interval().cast::<_>().unwrap(),
                 DynValueRefs::Variable(v) => v.variable.interval,
             },
         }
@@ -895,7 +895,7 @@ impl WithNumericValueSettable for StaticValueCfg {
 impl WithNumericValueSettable for DynValueRefs {
     fn set_numeric_value(&self, value: Self::ValueT) {
         match self {
-            Self::DeviceControlMatcher(d) => d.set_numeric_value(value),
+            Self::DeviceControlMatcher(d) => d.set_numeric_value(value as BaseIntNumT),
             Self::Variable(v) => v.set_numeric_value(value),
         }
     }
@@ -943,14 +943,14 @@ impl WithNumericValue for DynValueRefs {
 
     fn get_numeric_value(&self) -> Self::ValueT {
         match self {
-            DynValueRefs::DeviceControlMatcher(d) => d.get_numeric_value(),
+            DynValueRefs::DeviceControlMatcher(d) => d.get_numeric_value() as BaseNumT,
             DynValueRefs::Variable(v) => v.variable.get_numeric_value(),
         }
     }
 }
 
 impl WithNumericValue for DeviceControlMatcherRef {
-    type ValueT = BaseNumT;
+    type ValueT = BaseIntNumT;
 
     fn get_numeric_value(&self) -> Self::ValueT {
         self.control_matcher.get_numeric_value()
@@ -971,15 +971,15 @@ impl WithLastKnownIO for DynValueRefs {
     type LastKnownIOValueT = BaseNumT;
     fn get_last_known_io(&self) -> BaseNumT {
         match self {
-            DynValueRefs::DeviceControlMatcher(cm) => cm.get_last_known_io(),
+            DynValueRefs::DeviceControlMatcher(cm) => cm.get_last_known_io() as BaseNumT,
             DynValueRefs::Variable(v) => v.variable.value.load(std::sync::atomic::Ordering::Relaxed) as BaseNumT,
         }
     }
 }
 
 impl WithLastKnownIO for DeviceControlMatcherRef {
-    type LastKnownIOValueT = BaseNumT;
-    fn get_last_known_io(&self) -> BaseNumT {
+    type LastKnownIOValueT = BaseIntNumT;
+    fn get_last_known_io(&self) -> Self::LastKnownIOValueT {
         self.control_matcher.get_last_known_io()
     }
 }
@@ -1453,7 +1453,7 @@ impl ValueDsts {
         match self {
             ValueDsts::Void(..) => ZERO_INTERVAL,
             Self::Dynamic(d) => match d {
-                DynValueRefs::DeviceControlMatcher(d) => d.control_matcher.get_interval(),
+                DynValueRefs::DeviceControlMatcher(d) => d.control_matcher.get_interval().cast::<_>().unwrap(),
                 DynValueRefs::Variable(v) => v.variable.get_interval(),
             },
         }

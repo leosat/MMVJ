@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod steering_tfm_deserialization_and_exec_tests {
+    use crate::base_num::BaseIntNumT;
     use crate::base_num::BaseNumT;
     use crate::num_interval::NumInterval;
     use crate::num_interval::SYMM_UNIT_INTERVAL;
@@ -19,7 +20,7 @@ mod steering_tfm_deserialization_and_exec_tests {
     struct MockCtx {
         is_base: bool,
         main_dst: ValueDsts,
-        dyn_values: RefCell<HashMap<String, BaseNumT>>,
+        ctl_matcher_values: RefCell<HashMap<String, BaseIntNumT>>,
         ff_x: BaseNumT,
         ff_y: BaseNumT,
     }
@@ -29,7 +30,7 @@ mod steering_tfm_deserialization_and_exec_tests {
             Self {
                 is_base: false,
                 main_dst: ValueDsts::Void(None),
-                dyn_values: Default::default(),
+                ctl_matcher_values: Default::default(),
                 ff_x: 0.0,
                 ff_y: 0.0,
             }
@@ -42,8 +43,8 @@ mod steering_tfm_deserialization_and_exec_tests {
             }
         }
 
-        fn get_written(&self, key: &str) -> Option<BaseNumT> {
-            self.dyn_values.borrow().get(key).copied()
+        fn get_written(&self, key: &str) -> Option<BaseIntNumT> {
+            self.ctl_matcher_values.borrow().get(key).copied()
         }
     }
 
@@ -60,8 +61,13 @@ mod steering_tfm_deserialization_and_exec_tests {
             Some(&self.main_dst)
         }
 
-        fn device_control_matcher_ref_write(&self, dcm: &DeviceControlMatcherRef, v: BaseNumT, _ctx: &impl TfmExecCtx) {
-            self.dyn_values
+        fn device_control_matcher_ref_write(
+            &self,
+            dcm: &DeviceControlMatcherRef,
+            v: BaseIntNumT,
+            _ctx: &impl TfmExecCtx,
+        ) {
+            self.ctl_matcher_values
                 .borrow_mut()
                 .insert(format!("{}.{}", dcm.device_matcher_key, dcm.control_matcher_key), v);
         }
@@ -428,7 +434,7 @@ mod steering_tfm_deserialization_and_exec_tests {
         let written = ctx
             .get_written("My Wheel Angle")
             .expect("accumulator must write to variable");
-        assert!(written != 0.0, "persisted angle must be non-zero");
+        assert!(written != 0, "persisted angle must be non-zero");
 
         println!("Accumulator: out={:.6}, persisted={:.6}", out, written);
     }

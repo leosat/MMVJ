@@ -1,18 +1,18 @@
 use crate::{
-    base_num::{BaseAtomicT, BaseNumT},
+    base_num::{BaseAtomicIntNumT, BaseAtomicT, BaseIntNumT, BaseNumT},
     config::WithSelfSanitize,
     device_and_device_manager::{
         AvailableDeviceInfoIface, DeviceClassification, MatchesAvailableDeviceIface, WithDeviceClassification,
     },
-    hid_device::{HID_AXIS_MAX_INTERVAL, sanitize_hid_name},
+    hid_device::{HID_AXIS_MAX_INTERVAL_INT, sanitize_hid_name},
     mapped_controls::MappedCtls,
     mapping::WithMappingTriggerPredicate,
     num_interval::NumInterval,
     schemas_cfg::DescriptionCfg,
     schemas_common::{
         BaseTickEnabledFlag, ControlCfgCommonIface, DeviceCfgCommonIface, EnabledFlagCfg,
-        MarkedAsFromPredefinedControl, ObjId, WithRuntimeId, deserialize_device_controls, is_false, is_none_or_default,
-        is_zero,
+        MarkedAsFromPredefinedControl, ObjId, WithRuntimeId, deserialize_device_controls, deserialize_lenient_int,
+        deserialize_lenient_int_range, is_false, is_none_or_default,
     },
     schemas_predefined::HidControlPredefined,
     schemas_value::{
@@ -56,8 +56,8 @@ pub(crate) fn default_gain() -> BaseNumT {
     1.0
 }
 
-pub(crate) fn default_resolution() -> BaseNumT {
-    1.0
+pub(crate) fn default_resolution() -> BaseIntNumT {
+    1
 }
 
 pub(crate) fn deserialize_jk_device_controls<'de, D: Deserializer<'de>>(
@@ -463,9 +463,9 @@ impl HidDeviceCfg {
                         ctl_type.to_string(),
                         HidControlMatcherCfg {
                             r#type: ctl_type,
-                            range: HID_AXIS_MAX_INTERVAL,
+                            range: HID_AXIS_MAX_INTERVAL_INT,
                             properties: Default::default(),
-                            initial_value: 0.0,
+                            initial_value: 0,
                             id: Default::default(),
                             base_tick_enabled: Default::default(),
                             last_known_io_value: Default::default(),
@@ -522,22 +522,22 @@ impl HidDeviceCfg {
 #[derive(JsonSchema, Debug, Clone, Serialize, Deserialize, PartialEq, Validate)]
 pub(crate) struct AxisProperties {
     #[serde(default = "default_resolution")]
-    #[garde(range(min = 0.0))]
+    #[garde(range(min = 0))]
     /// Resolution must be positive
-    pub(crate) resolution: BaseNumT,
+    pub(crate) resolution: BaseIntNumT,
     #[serde(default)]
-    #[garde(range(min = 0.0))]
+    #[garde(range(min = 0))]
     /// Fuzz/Flat thresholds must be positive
-    pub(crate) fuzz: BaseNumT,
+    pub(crate) fuzz: BaseIntNumT,
     #[serde(default)]
-    #[garde(range(min = 0.0))]
-    pub(crate) flat: BaseNumT,
+    #[garde(range(min = 0))]
+    pub(crate) flat: BaseIntNumT,
 }
 
 impl Default for AxisProperties {
     fn default() -> Self {
         Self {
-            resolution: 1.0,
+            resolution: 1,
             fuzz: Default::default(),
             flat: Default::default(),
         }
@@ -704,7 +704,7 @@ pub(crate) fn default_ffb_axis_y() -> MappedCtls {
 pub(crate) struct HIDDeviceForceFeedbackCfg {
     #[serde(skip)]
     #[garde(skip)]
-    pub(crate) ffb_sum_xy: Arc<[CachePadded<BaseAtomicT>; 2]>,
+    pub(crate) ffb_sum_xy_symm_norm: Arc<[CachePadded<BaseAtomicT>; 2]>,
     #[garde(skip)]
     #[serde(default)]
     #[serde(skip_serializing_if = "EnabledFlagCfg::is_default")]
@@ -774,7 +774,7 @@ impl WithSelfSanitize for HIDDeviceForceFeedbackCfg {
 impl Default for HIDDeviceForceFeedbackCfg {
     fn default() -> Self {
         Self {
-            ffb_sum_xy: Default::default(),
+            ffb_sum_xy_symm_norm: Default::default(),
             enabled: Default::default(),
             effects: Default::default(),
             max_effects: 16,
@@ -802,13 +802,15 @@ pub(crate) struct HidControlMatcherCfg {
     #[serde(default)]
     pub(crate) from_predefined: String,
     #[traverse(skip)]
-    pub(crate) range: NumInterval<BaseNumT>,
+    #[serde(deserialize_with = "deserialize_lenient_int_range")]
+    pub(crate) range: NumInterval<BaseIntNumT>,
     #[traverse(skip)]
     #[serde(skip_serializing_if = "is_none_or_default")]
     pub(crate) properties: Option<AxisProperties>,
     #[serde(default)]
-    #[serde(skip_serializing_if = "is_zero")]
-    pub(crate) initial_value: BaseNumT,
+    #[serde(skip_serializing_if = "crate::schemas_common::is_zero_base_int")]
+    #[serde(deserialize_with = "deserialize_lenient_int")]
+    pub(crate) initial_value: BaseIntNumT,
     #[serde(skip)]
     #[traverse(skip)]
     pub(crate) id: ObjId,
@@ -817,10 +819,10 @@ pub(crate) struct HidControlMatcherCfg {
     pub(crate) base_tick_enabled: BaseTickEnabledFlag,
     #[serde(skip)]
     #[traverse(skip)]
-    last_known_io_value: Arc<CachePadded<BaseAtomicT>>,
+    last_known_io_value: Arc<CachePadded<BaseAtomicIntNumT>>,
     #[serde(skip)]
     #[traverse(skip)]
-    current_value: Arc<CachePadded<BaseAtomicT>>,
+    current_value: Arc<CachePadded<BaseAtomicIntNumT>>,
     #[serde(skip)]
     #[traverse(skip)]
     _dst_refs_count: Arc<CachePadded<AtomicUsize>>,
@@ -835,7 +837,7 @@ impl WithMappingTriggerPredicate for HidControlMatcherCfg {
 }
 
 impl HidControlMatcherCfg {
-    pub(crate) fn current_value_ptr_ref(&self) -> &Arc<CachePadded<BaseAtomicT>> {
+    pub(crate) fn current_value_ptr_ref(&self) -> &Arc<CachePadded<BaseAtomicIntNumT>> {
         &self.current_value
     }
 }
@@ -849,13 +851,13 @@ impl ControlCfgCommonIface for HidControlMatcherCfg {
 impl WithLastKnownIOSettable for HidControlMatcherCfg {
     type LastKnownIOSettableValueT = <Self as WithLastKnownIO>::LastKnownIOValueT;
 
-    fn set_last_known_io(&self, v: BaseNumT) {
+    fn set_last_known_io(&self, v: Self::LastKnownIOSettableValueT) {
         self.last_known_io_value.store(v, Relaxed);
     }
 }
 
 impl WithNumericValue for HidControlMatcherCfg {
-    type ValueT = BaseNumT;
+    type ValueT = BaseIntNumT;
 
     fn get_numeric_value(&self) -> Self::ValueT {
         self.current_value.load(Relaxed)
@@ -869,9 +871,9 @@ impl WithNumericValueSettable for HidControlMatcherCfg {
 }
 
 impl WithLastKnownIO for HidControlMatcherCfg {
-    type LastKnownIOValueT = BaseNumT;
-    fn get_last_known_io(&self) -> BaseNumT {
-        self.last_known_io_value.load(Relaxed) as BaseNumT
+    type LastKnownIOValueT = BaseIntNumT;
+    fn get_last_known_io(&self) -> BaseIntNumT {
+        self.last_known_io_value.load(Relaxed)
     }
 }
 
@@ -885,7 +887,7 @@ impl From<HidControlPredefined> for HidControlMatcherCfg {
             initial_value: predef.initial_value,
             id: Default::default(),
             base_tick_enabled: Default::default(),
-            last_known_io_value: Arc::new(CachePadded::new(BaseAtomicT::from(predef.initial_value))),
+            last_known_io_value: Arc::new(CachePadded::new(BaseAtomicIntNumT::from(predef.initial_value))),
             _dst_refs_count: Default::default(),
             current_value: Default::default(),
         }
@@ -911,7 +913,7 @@ impl PartialEq for HidControlMatcherCfg {
 }
 
 impl HidControlMatcherCfg {
-    pub(crate) fn get_interval(&self) -> NumInterval<BaseNumT> {
+    pub(crate) fn get_interval(&self) -> NumInterval<BaseIntNumT> {
         self.range
     }
 }

@@ -8,13 +8,14 @@ description = "HID and MIDI transforming I/O mapper and force-feedback-enabled v
 license-file = "LICENSE"
 
 [features]
-default = ["midi", "lua", "gui"]
+default = ["midi", "lua", "gui", ]
 gui = ["dep:eframe", "dep:winit", "dep:egui",  "dep:egui-file-dialog",  "dep:egui_logger",  "dep:egui-phosphor"]
 midi = ["dep:midir"]
 scripting = []
 lua = ["scripting", "dep:mlua"]
 more_debug = []
 base_num_f64 = []
+base_num_i64 = []
 # base_num_fixed = []
 
 [lib]

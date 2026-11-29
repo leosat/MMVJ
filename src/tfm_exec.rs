@@ -1,3 +1,4 @@
+use crate::base_num::BaseIntNumT;
 use crate::config::WithSelfSanitize;
 use crate::filters::OneEuroFilter;
 use crate::num_interval::SYMM_UNIT_INTERVAL;
@@ -113,7 +114,7 @@ pub(crate) trait TfmExecCtx {
     fn device_control_matcher_ref_write(
         &self,
         dcm_ref: &DeviceControlMatcherRef,
-        value: BaseNumT,
+        value: BaseIntNumT,
         ctx: &impl TfmExecCtx,
     ) {
     }

@@ -1,7 +1,7 @@
 #[cfg(feature = "midi")]
 use crate::schemas_value::{WithLastKnownIO, WithLastKnownIOSettable, WithNumericValueSettable};
 use crate::{
-    base_num::{BaseAtomicT, BaseNumT},
+    base_num::{BaseAtomicIntNumT, BaseIntNumT},
     device_and_device_manager::WithDeviceClassification,
     mapped_controls::{MappedCtls, MappedCtlsMidi},
     mapping::WithMappingTriggerPredicate,
@@ -10,6 +10,7 @@ use crate::{
     schemas_common::{
         BaseTickEnabledFlag, ControlCfgCommonIface, DeviceCfgCommonIface, EnabledFlagCfg,
         MarkedAsFromPredefinedControl, ObjId, WithRuntimeId, deserialize_device_controls,
+        deserialize_lenient_int_range,
     },
     schemas_predefined::MidiControlPredefined,
     schemas_value::{_WithDstRefCount, WithNumericValue},
@@ -332,7 +333,8 @@ pub(crate) struct MidiControlMatcherCfg {
     #[traverse(skip)]
     pub(crate) midi_message: MidiMessageCfg,
     #[traverse(skip)]
-    pub(crate) range: NumInterval<BaseNumT>,
+    #[serde(deserialize_with = "deserialize_lenient_int_range")]
+    pub(crate) range: NumInterval<BaseIntNumT>,
     // #[traverse(skip)]
     // pub(crate) enabled: EnabledFlagCfg,
     #[serde(
@@ -353,7 +355,7 @@ pub(crate) struct MidiControlMatcherCfg {
     pub(crate) base_tick_enabled: BaseTickEnabledFlag,
     #[serde(skip)]
     #[traverse(skip)]
-    current_value: Arc<CachePadded<BaseAtomicT>>,
+    current_value: Arc<CachePadded<BaseAtomicIntNumT>>,
     #[serde(skip)]
     #[traverse(skip)]
     _dst_refs_count: Arc<CachePadded<AtomicUsize>>,
@@ -380,22 +382,22 @@ impl WithNumericValueSettable for MidiControlMatcherCfg {
 }
 
 impl WithLastKnownIO for MidiControlMatcherCfg {
-    type LastKnownIOValueT = BaseNumT;
-    fn get_last_known_io(&self) -> BaseNumT {
-        self.current_value.load(Relaxed) as BaseNumT
+    type LastKnownIOValueT = BaseIntNumT;
+    fn get_last_known_io(&self) -> Self::LastKnownIOValueT {
+        self.current_value.load(Relaxed)
     }
 }
 
 impl WithLastKnownIOSettable for MidiControlMatcherCfg {
     type LastKnownIOSettableValueT = <Self as WithLastKnownIO>::LastKnownIOValueT;
 
-    fn set_last_known_io(&self, v: BaseNumT) {
+    fn set_last_known_io(&self, v: Self::LastKnownIOSettableValueT) {
         self.current_value.store(v, Relaxed);
     }
 }
 
 impl WithNumericValue for MidiControlMatcherCfg {
-    type ValueT = BaseNumT;
+    type ValueT = BaseIntNumT;
 
     fn get_numeric_value(&self) -> Self::ValueT {
         self.get_last_known_io()

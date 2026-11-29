@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod default_config_tests {
-    use crate::base_num::BaseNumT;
+    use crate::base_num::{BaseIntNumT, BaseNumT, BaseUIntNumT};
     use crate::config::{ConfigManager, MAX_DEVICE_EVENT_QUEUE_DEPTH};
     use crate::debug::DebugLevel;
     use crate::device_and_device_manager::{
@@ -42,7 +42,7 @@ mod default_config_tests {
     const MOCKED_HID_KBD_NAME: &str = "Mock Keyboard";
 
     // ---------------
-    const AUTOCENTERING_TOLERANCE: BaseNumT = 0.07;
+    const TOLERANCE_DIVISOR: BaseUIntNumT = 20;
     const MAPPING_ENGINE_IDLE_RATE: u32 = 60;
     const PAUSE_FOR_GUI_WATCHING_MS: u64 = 300;
     const FF_SPRING_GAIN: BaseNumT = 10.0;
@@ -83,20 +83,20 @@ mod default_config_tests {
 
     struct MockHidManager {
         event_rx: tokio::sync::Mutex<mpsc::Receiver<HidDeviceEvent>>,
-        outputs: Arc<Mutex<HashMap<(String, String), BaseNumT>>>,
+        outputs: Arc<Mutex<HashMap<(String, String), BaseIntNumT>>>,
         ff_spring_enabled: Arc<AtomicBool>,
-        tested_axis_range: NumInterval<BaseNumT>,
+        tested_axis_range: NumInterval<BaseIntNumT>,
     }
 
     impl MockHidManager {
         #[allow(clippy::type_complexity)]
         fn new(
             ff_spring_enabled: Arc<AtomicBool>,
-            tested_axis_range: NumInterval<BaseNumT>,
+            tested_axis_range: NumInterval<BaseIntNumT>,
         ) -> (
             Self,
             mpsc::Sender<HidDeviceEvent>,
-            Arc<Mutex<HashMap<(String, String), BaseNumT>>>,
+            Arc<Mutex<HashMap<(String, String), BaseIntNumT>>>,
         ) {
             let (tx, rx) = mpsc::channel(MAX_DEVICE_EVENT_QUEUE_DEPTH * 1000);
             let outputs = Arc::new(Mutex::new(HashMap::new()));
@@ -166,11 +166,11 @@ mod default_config_tests {
             ]
         }
 
-        fn set_control_matcher_and_broadcast(&self, dev_key: &str, ctl_key: &str, value: BaseNumT, _silent: bool) {
+        fn set_control_matcher_and_broadcast(&self, dev_key: &str, ctl_key: &str, value: BaseIntNumT, _silent: bool) {
             self.outputs
                 .lock()
                 .unwrap()
-                .insert((dev_key.to_string(), ctl_key.to_string()), value);
+                .insert((dev_key.to_string(), ctl_key.to_string()), value as BaseIntNumT);
         }
 
         fn destroy_virtual_device_if_exists(&self, _device_key: &str) {
@@ -199,7 +199,7 @@ mod default_config_tests {
                     TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY.to_string(),
                 ))
                 .copied()
-                .unwrap_or(0.0);
+                .unwrap_or(0);
 
             -FF_SPRING_GAIN
                 * self
@@ -252,7 +252,14 @@ mod default_config_tests {
         ) -> Vec<Self::AvailableDeviceInfoT> {
             vec![]
         }
-        fn set_control_matcher_and_broadcast(&self, _dev_key: &str, _ctl_key: &str, _value: BaseNumT, _silent: bool) {}
+        fn set_control_matcher_and_broadcast(
+            &self,
+            _dev_key: &str,
+            _ctl_key: &str,
+            _value: BaseIntNumT,
+            _silent: bool,
+        ) {
+        }
         fn stop(&self, _stop_mode: DeviceManagerStopMode) -> anyhow::Result<()> {
             Ok(())
         }
@@ -277,23 +284,23 @@ mod default_config_tests {
     pub(crate) struct Count(pub(crate) usize);
 
     fn get_tested_ctl_value(
-        outputs: &Arc<Mutex<HashMap<(String, String), BaseNumT>>>,
+        outputs: &Arc<Mutex<HashMap<(String, String), BaseIntNumT>>>,
         device_name: &str,
         ctl_name: &str,
-    ) -> BaseNumT {
+    ) -> BaseIntNumT {
         outputs
             .lock()
             .unwrap()
             .get(&(device_name.to_string(), ctl_name.to_string()))
             .copied()
-            .unwrap_or(0.0)
+            .unwrap_or(0)
     }
 
     async fn send_rel(
         tx: &mpsc::Sender<HidDeviceEvent>,
         mouse_id: ObjId,
         rel: MappedCtls,
-        val: BaseNumT,
+        val: BaseIntNumT,
         count: Count,
         period: Period,
     ) {
@@ -313,12 +320,12 @@ mod default_config_tests {
     }
 
     async fn set_hold_factor_max(tx: &mpsc::Sender<HidDeviceEvent>, mouse_id: ObjId) {
-        send_rel(tx, mouse_id, MappedCtls::RelY, 127.0, Count(20), Period(10)).await;
+        send_rel(tx, mouse_id, MappedCtls::RelY, 127, Count(20), Period(10)).await;
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
     async fn set_hold_factor_zero(tx: &mpsc::Sender<HidDeviceEvent>, mouse_id: ObjId) {
-        send_rel(tx, mouse_id, MappedCtls::RelY, -127.0, Count(40), Period(10)).await;
+        send_rel(tx, mouse_id, MappedCtls::RelY, -127, Count(40), Period(10)).await;
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
@@ -335,11 +342,11 @@ mod default_config_tests {
     async fn run_test_driver<F>(
         cfg: Config,
         ff_spring_enabled: Arc<AtomicBool>,
-        range: NumInterval<BaseNumT>,
+        range: NumInterval<BaseIntNumT>,
         scenario: F,
     ) where
         F: FnOnce(
-            Arc<Mutex<HashMap<(String, String), BaseNumT>>>,
+            Arc<Mutex<HashMap<(String, String), BaseIntNumT>>>,
             mpsc::Sender<HidDeviceEvent>,
             Arc<AtomicBool>,
         ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'static>>,
@@ -437,7 +444,7 @@ mod default_config_tests {
         // --- Call 1: Phases 0, 1, 2 ---
         {
             let cfg = cfg_base.clone();
-            let scenario = |outputs: Arc<Mutex<HashMap<(String, String), BaseNumT>>>,
+            let scenario = |outputs: Arc<Mutex<HashMap<(String, String), BaseIntNumT>>>,
                             event_tx: mpsc::Sender<HidDeviceEvent>,
                             ff_enable_flag: Arc<AtomicBool>|
              -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'static>> {
@@ -446,7 +453,7 @@ mod default_config_tests {
 
                     // 0) Check axis turning opposit direction
                     set_hold_factor_max(&event_tx, mouse_id).await;
-                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, 50.0, Count(50), Period(10)).await;
+                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, 50, Count(50), Period(10)).await;
                     // tokio::time::sleep(Duration::from_millis(100)).await;
 
                     let val_right = get_tested_ctl_value(
@@ -463,7 +470,7 @@ mod default_config_tests {
                     pause_for_gui_watching(PAUSE_FOR_GUI_WATCHING_MS).await;
 
                     // -----------------------------------------------------------------
-                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, -50.0, Count(50), Period(10)).await;
+                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, -50, Count(50), Period(10)).await;
                     tokio::time::sleep(Duration::from_millis(100)).await;
 
                     let val_left = get_tested_ctl_value(
@@ -473,7 +480,10 @@ mod default_config_tests {
                     );
 
                     assert!(
-                        val_left < (joystick_abs_x_range.midpoint() - joystick_abs_x_range.span() * 0.05),
+                        val_left as BaseIntNumT
+                            <= joystick_abs_x_range
+                                .midpoint()
+                                .wrapping_sub_unsigned(joystick_abs_x_range.span().strict_div(TOLERANCE_DIVISOR)),
                         "0) Expected left turn, got {}",
                         val_left
                     );
@@ -488,7 +498,7 @@ mod default_config_tests {
                     // -----------------------------------------------------------------
                     // 1) Autocentering (as configured)
                     set_hold_factor_max(&event_tx, mouse_id).await;
-                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, 50.0, Count(50), Period(10)).await;
+                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, 50, Count(50), Period(10)).await;
                     let val_before = get_tested_ctl_value(
                         &outputs,
                         TESTED_JOYSTICK_DEVICE_NAME,
@@ -496,7 +506,10 @@ mod default_config_tests {
                     );
 
                     assert!(
-                        val_before > (joystick_abs_x_range.midpoint() + joystick_abs_x_range.span() * 0.05),
+                        val_before as BaseIntNumT
+                            >= joystick_abs_x_range
+                                .midpoint()
+                                .wrapping_add_unsigned(joystick_abs_x_range.span().strict_div(TOLERANCE_DIVISOR)),
                         "1) Wheel must be turned right, got {}. Midpoint is {}",
                         val_before,
                         joystick_abs_x_range.midpoint(),
@@ -511,8 +524,9 @@ mod default_config_tests {
                         TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY,
                     );
 
-                    assert!(
-                        val_after.trunc() == joystick_abs_x_range.midpoint().trunc(),
+                    assert_eq!(
+                        val_after as BaseIntNumT,
+                        joystick_abs_x_range.midpoint() as BaseIntNumT,
                         "1) Wheel must have autocentered. Expected Midpoint {:.3}, Before: {:.3}, After: {:.3}",
                         joystick_abs_x_range.midpoint(),
                         val_before,
@@ -528,7 +542,7 @@ mod default_config_tests {
                     ff_enable_flag.store(true, Ordering::Relaxed);
 
                     set_hold_factor_max(&event_tx, mouse_id).await;
-                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, 50.0, Count(50), Period(10)).await;
+                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, 50, Count(50), Period(10)).await;
                     let val_before = get_tested_ctl_value(
                         &outputs,
                         TESTED_JOYSTICK_DEVICE_NAME,
@@ -536,7 +550,7 @@ mod default_config_tests {
                     );
 
                     assert!(
-                        val_before > joystick_abs_x_range.midpoint(),
+                        val_before as BaseIntNumT > joystick_abs_x_range.midpoint() as BaseIntNumT,
                         "2) Wheel must be turned right, got {}",
                         val_before
                     );
@@ -553,8 +567,10 @@ mod default_config_tests {
                     );
 
                     assert!(
-                        (val_after.abs() - joystick_abs_x_range.midpoint().abs()).abs()
-                            < joystick_abs_x_range.span() * AUTOCENTERING_TOLERANCE,
+                        (val_after.abs() as BaseIntNumT)
+                            .wrapping_sub(joystick_abs_x_range.midpoint().abs())
+                            .abs()
+                            < joystick_abs_x_range.span().strict_div(TOLERANCE_DIVISOR) as BaseIntNumT,
                         "2) FFB must have centered wheel. Expected Midpoint: {:.3} Before: {:.3}, After: {:.3}",
                         joystick_abs_x_range.midpoint(),
                         val_before,
@@ -574,7 +590,7 @@ mod default_config_tests {
             disable_autocentering(&mut cfg);
             ff_spring_enabled.store(false, Ordering::Relaxed);
 
-            let scenario = |outputs: Arc<Mutex<HashMap<(String, String), BaseNumT>>>,
+            let scenario = |outputs: Arc<Mutex<HashMap<(String, String), BaseIntNumT>>>,
                             event_tx: mpsc::Sender<HidDeviceEvent>,
                             ff_enable_flag: Arc<AtomicBool>|
              -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'static>> {
@@ -585,7 +601,7 @@ mod default_config_tests {
                     ff_enable_flag.store(true, Ordering::Relaxed);
 
                     set_hold_factor_max(&event_tx, mouse_id).await;
-                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, 50.0, Count(50), Period(10)).await;
+                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, 50, Count(50), Period(10)).await;
                     let val_before = get_tested_ctl_value(
                         &outputs,
                         TESTED_JOYSTICK_DEVICE_NAME,
@@ -593,7 +609,7 @@ mod default_config_tests {
                     );
 
                     assert!(
-                        val_before > joystick_abs_x_range.midpoint(),
+                        val_before as BaseIntNumT > joystick_abs_x_range.midpoint(),
                         "3) Wheel must be turned right, got {}",
                         val_before
                     );
@@ -609,7 +625,7 @@ mod default_config_tests {
 
                     assert!(
                         (val_after.abs() - joystick_abs_x_range.midpoint().abs()).abs()
-                            < joystick_abs_x_range.span() * AUTOCENTERING_TOLERANCE,
+                            < joystick_abs_x_range.span().strict_div(TOLERANCE_DIVISOR) as BaseIntNumT,
                         "3) FFB must have centered wheel without autocentering. Before: {:.3}, After: {:.3}",
                         val_before,
                         val_after
