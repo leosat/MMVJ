@@ -681,6 +681,18 @@ pub(crate) enum TfmClassification {
           // TODO: add audio-like compressor.
 }
 
+#[allow(unused)]
+pub(crate) enum TfmStepFilterEntry {
+    Classification(TfmClassification),
+    TfmStepKindDiscriminant(usize),
+}
+
+#[allow(unused)]
+pub(crate) struct TfmStepFilter {
+    pub(crate) include: Option<&'static [TfmStepFilterEntry]>,
+    pub(crate) exclude: Option<&'static [TfmStepFilterEntry]>,
+}
+
 impl TfmStepCfg {
     pub(crate) const fn get_operation_classification(&self) -> &'static [TfmClassification] {
         match self {

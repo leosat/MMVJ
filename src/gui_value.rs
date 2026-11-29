@@ -13,6 +13,7 @@ use crate::num_interval::NumIntervalValue;
 use crate::relativity::Relativity;
 
 use crate::schemas_common::WithRuntimeId;
+use crate::schemas_mapping::{_SanPolicyBool, MappingTriggerPredicate, WithMappingTriggerPredicateMut};
 use crate::schemas_value::{AutoOrManual, ValueXrcs, WithNumIntervalSettable};
 use crate::schemas_value::{ValueIface, WithNumericValueSettable};
 
@@ -52,6 +53,21 @@ pub(crate) enum GuiInValue<'s> {
         #[allow(unused)]
         usage_context: ValueUsageContext,
     },
+}
+
+impl<'s> GuiInValue<'s> {
+    pub(crate) fn set_value_choice_ctx(&mut self, usage_ctx: Option<ValueUsageContext>) {
+        if let Self::Edit(params) = self {
+            params.choice_case = usage_ctx;
+        }
+    }
+
+    pub(crate) fn _common_ref(&self) -> Option<&'_ GuiInCommon<'_>> {
+        match self {
+            GuiInValue::Edit(params) => Some(params.gui_common_ctx),
+            GuiInValue::Display { .. } => None,
+        }
+    }
 }
 
 // -------------------------------------
@@ -166,6 +182,8 @@ impl<'s, PortInnerT, SanPolicyT, RemapT, TfmT> DrawEgui<'s> for ValuePort<PortIn
 where
     <PortInnerT as WithNumericValue>::ValueT: eframe::emath::Numeric,
     PortInnerT: WithLastKnownIO<LastKnownIOValueT = BaseNumT>,
+    Self: for<'r> WithMappingTriggerPredicateMut<PredicateMutT<'r> = Option<&'r mut MappingTriggerPredicate>>,
+    PortInnerT: for<'r> WithMappingTriggerPredicateMut<PredicateMutT<'r> = Option<&'r mut MappingTriggerPredicate>>,
     RemapT: PortRemapPolicy<PortInnerT::ValueT>,
     TfmT: TfmPolicyIface,
     SanPolicyT: PortSanPolicy<PortInnerT> + GuiSanInfo<PortInnerT>,
@@ -209,6 +227,14 @@ trait GuiSanInfo<T: WithNumericValueSanitizerStatic> {
     fn draw_san_info<PortInnerT: WithNumericValueSanitizerStatic>(ui: &mut egui::Ui);
 }
 
+impl<T: WithNumericValueSanitizerStatic> GuiSanInfo<T> for _SanPolicyBool {
+    fn draw_san_info<PortInnerT: WithNumericValueSanitizerStatic>(ui: &mut egui::Ui) {
+        ui.separator();
+        ui.label("(bool)")
+            .on_hover_text(PortInnerT::get_value_sanitizer_policy_doc_str());
+    }
+}
+
 impl<T: WithNumericValueSanitizerStatic> GuiSanInfo<T> for SanPolicyUseFromPortInner {
     fn draw_san_info<PortInnerT: WithNumericValueSanitizerStatic>(ui: &mut egui::Ui) {
         ui.separator();
@@ -233,19 +259,20 @@ fn draw_egui_for_port<'s, SanPolicyT, PortT>(
 ) -> Option<GuiCmd>
 where
     PortT: ValuePortIface + WithLastKnownIO + WithRuntimeId,
-    BaseNumT: From<<PortT as WithLastKnownIO>::LastKnownIOValueT>,
-    <PortT as ValuePortIface>::InnerT: WithLastKnownIO<LastKnownIOValueT = BaseNumT>,
-    <PortT as WithLastKnownIO>::LastKnownIOValueT: std::fmt::Display,
-    <PortT as ValuePortIface>::InnerT: ValueIface + DrawEgui<'s, In = GuiInValue<'s>, Out = Option<GuiCmd>>,
-    <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT: eframe::emath::Numeric,
-    <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
+    BaseNumT: From<<PortT as WithLastKnownIO>::LastKnownIOValueT>
+        + From<<<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT>,
     SanPolicyT: GuiSanInfo<<PortT as ValuePortIface>::InnerT>,
+    <PortT as WithLastKnownIO>::LastKnownIOValueT: std::fmt::Display,
+    <PortT as ValuePortIface>::InnerT: WithLastKnownIO<LastKnownIOValueT = BaseNumT>
+        + ValueIface
+        + DrawEgui<'s, In = GuiInValue<'s>, Out = Option<GuiCmd>>
+        + for<'r> WithMappingTriggerPredicateMut<PredicateMutT<'r> = Option<&'r mut MappingTriggerPredicate>>,
+    <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT: eframe::emath::Numeric + From<BaseNumT>,
     NumInterval<<<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT>: DrawEgui<
             's,
             In = GuiInInterval<'s, <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT>,
             Out = bool,
         >,
-    BaseNumT: From<<<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT>,
 {
     let mut gui_out = None;
     let gui_out_mut = &mut gui_out;
@@ -257,9 +284,7 @@ where
                 return Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
             }
 
-            if let GuiInValue::Edit(ref mut params) = gui_in {
-                params.choice_case = None
-            }
+            gui_in.set_value_choice_ctx(None);
 
             if port.port_inner_ref().value_is_static() {
                 *gui_out_mut = ui.horizontal(|ui| port.port_inner_mut().egui(gui_in, ui)).inner;
@@ -272,6 +297,17 @@ where
                     *gui_out_mut = Some(GuiCmd::ConfigChangeSimple);
                 }
             } else {
+                // --------------------------
+                SanPolicyT::draw_san_info::<<PortT as ValuePortIface>::InnerT>(ui);
+
+                // --------------------------
+                if port.get_device_control_matcher_ref().is_some() // TODO: variables are not yet driving mappings.
+                    && let Some(mapping_trigger) = port.port_inner_mut().triggers_mapping_pred_mut()
+                    && let Some(out) = mapping_trigger.egui(gui_in, ui)
+                {
+                    *gui_out_mut = Some(out);
+                }
+
                 let mut value_port_editor = |ui: &mut egui::Ui, port: &mut PortT| {
                     ui.separator();
                     ui.horizontal(|ui| port.port_inner_mut().egui(gui_in, ui))
@@ -387,9 +423,6 @@ where
                 };
 
                 // --------------------------
-                SanPolicyT::draw_san_info::<<PortT as ValuePortIface>::InnerT>(ui);
-
-                // --------------------------
                 if port.port_transformation_ref().is_none() && port.port_get_remap_interval().is_none() {
                     value_port_editor(ui, port);
                     clipping_indicator(ui, port);
@@ -466,7 +499,9 @@ pub(crate) fn draw_egui_for_a_value<'s, ValueT>(
     ui: &mut egui::Ui,
 ) -> Option<GuiCmd>
 where
+    ValueT: 's,
     ValueT: ValueIface + From<ValueTargets>,
+    ValueT: WithMappingTriggerPredicateMut<PredicateMutT<'s> = Option<&'s mut MappingTriggerPredicate>>,
     NumInterval<<ValueT as WithNumericValue>::ValueT>:
         DrawEgui<'s, Out = bool, In = GuiInInterval<'s, <ValueT as WithNumericValue>::ValueT>>,
     <ValueT as WithNumericValue>::ValueT: eframe::emath::Numeric,
@@ -726,6 +761,7 @@ pub(crate) fn draw_value_choice_iface_window(
                     *gui_out_mut = Some(DynValueRefs::Variable(crate::schemas_value::VariableRef {
                         variable_key: v.0.clone(),
                         variable: v.1.clone(),
+                        triggers_mapping: Default::default(),
                     }));
                 };
             }
@@ -756,6 +792,7 @@ pub(crate) fn draw_value_choice_iface_window(
                                     device_matcher_key: dm.0.to_string(),
                                     control_matcher_key: cm.0.to_string(),
                                     control_matcher: ControlMatchers::Hid(cm.1.clone()),
+                                    triggers_mapping: Default::default(),
                                 }));
                             };
                         }
@@ -818,6 +855,7 @@ pub(crate) fn draw_value_choice_iface_window(
                                     device_matcher_key: d.0.to_string(),
                                     control_matcher_key: c.0.to_string(),
                                     control_matcher: ControlMatchers::Midi(c.1.clone()),
+                                    triggers_mapping: Default::default(),
                                 }));
                             };
                         }

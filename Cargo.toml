@@ -1,6 +1,6 @@
 [package]
 name = "mmvj"
-version = "2026.11.30-1"
+version = "2026.12.4-0"
 edition = "2024"
 #rust-version = "1.96.0"
 authors = ["Leonid Satanovskiy"]
@@ -63,7 +63,6 @@ mlua = { version = "0.12.0", optional = true, features = ["luau", "send"] }   ##
 nix = { version = "0.31.3", features = ["user", "poll"] }
 notify-debouncer-full = "0.7.0"
 num-traits = "0.2.19"
-#nutype = { version = "0.6.2", features = ["serde", "schemars08"] }
 #papaya = "0.2.3"
 parking_lot = { version = "0.12.5", features = [
     "serde",
@@ -110,8 +109,9 @@ garde = { version = "0.23.0", features = ["serde", "regex", "derive"] }
 cfg-if = "1.0.4"
 branches = "0.5.0"
 fastrand = "2.5.0"
-nutype = { version = "0.7.0", features = ["arbitrary", "schemars08", "serde"] }
+nutype = { version = "0.7.0", features = ["derive_unchecked", "arbitrary", "schemars08", "serde"] }
 include_dir = { version = "0.7.4", features = ["glob"] }
+derive_more = { version = "2.1.1", features = ["as_ref", "deref_mut"] }
 
 [dev-dependencies]
 tempfile = "3.10"

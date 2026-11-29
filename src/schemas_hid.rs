@@ -6,7 +6,6 @@ use crate::{
     },
     hid_device::{HID_AXIS_MAX_INTERVAL_INT, sanitize_hid_name},
     mapped_controls::MappedCtls,
-    mapping::WithMappingTriggerPredicate,
     num_interval::NumInterval,
     schemas_cfg::DescriptionCfg,
     schemas_common::{
@@ -826,14 +825,6 @@ pub(crate) struct HidControlMatcherCfg {
     #[serde(skip)]
     #[traverse(skip)]
     _dst_refs_count: Arc<CachePadded<AtomicUsize>>,
-}
-
-impl WithMappingTriggerPredicate for HidControlMatcherCfg {
-    type TriggersMappingIn = ();
-
-    fn triggers_mapping(&self, _ctx: Self::TriggersMappingIn) -> bool {
-        true
-    }
 }
 
 impl HidControlMatcherCfg {

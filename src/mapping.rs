@@ -67,12 +67,6 @@ pub(crate) enum MappingEngineCmd {
 }
 
 // ---------------------------------------------
-pub(crate) trait WithMappingTriggerPredicate {
-    type TriggersMappingIn;
-    fn triggers_mapping(&self, ctx: Self::TriggersMappingIn) -> bool;
-}
-
-// ---------------------------------------------
 pub(crate) trait MappedHidManager:
     DeviceManagerCommon<DeviceCfgT = HidDeviceCfg, DeviceEventT = HidDeviceEvent> + DeviceManagerWithFfb
 {
@@ -366,7 +360,7 @@ impl<
                         .filter(|src| {
                             src.device_matcher_key == *dmk
                                 && src.control_matcher.get_id() == cm_id
-                                && src.triggers_mapping(())
+                                && !src.triggers_mapping.is_always_off()
                         })
                         .collect::<Vec<_>>()
                         .is_empty()
@@ -719,7 +713,7 @@ impl<
                 .for_each(|(cm_idx, cm)| {
                     cm.set_numeric_value(event.data.get_operational_value() as BaseIntNumT);
 
-                    if cm.triggers_mapping(()) && !mappings[cm_idx].is_empty() {
+                    if !mappings[cm_idx].is_empty() {
                         mapped = true;
                         if event.data.message_type.is_a_button() {
                             self.sched_queues.immediate.extend(&mappings[cm_idx]);
@@ -747,7 +741,7 @@ impl<
                     event.data.value
                 });
 
-                if cm.triggers_mapping(()) && !mappings[cm_idx].is_empty() {
+                if !mappings[cm_idx].is_empty() {
                     mapped = true;
                     if event.data.control_type.is_button() || event.data.control_type.is_key() {
                         self.sched_queues.immediate.extend(&mappings[cm_idx]);

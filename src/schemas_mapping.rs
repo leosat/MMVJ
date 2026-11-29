@@ -15,13 +15,17 @@ use crate::schemas_value::ValueIface;
 use crate::schemas_value::ValueSrcs;
 use crate::schemas_value::WithLastKnownIO;
 use crate::schemas_value::WithLastKnownIOSettable;
+use crate::schemas_value_port::PortSanPolicy;
 use crate::schemas_value_port::RemapPolicyNone;
 use crate::schemas_value_port::SanPolicyNone;
 use crate::schemas_value_port::TfmPolicyDisabled;
 use crate::schemas_value_port::ValuePort;
 use crate::schemas_value_port::ValuePortIface;
+use crate::tfm_exec::TfmExecCtx;
+use crate::tfm_exec::WithTfmExec;
 use crossbeam_utils::CachePadded;
 use garde::Validate;
+use num_traits::{One, Zero};
 use serde::{Deserialize, Serialize};
 use std::ops::Not;
 use std::sync::Arc;
@@ -282,6 +286,18 @@ impl MapperMode {
 }
 
 // -------------------------------------------------
+pub(crate) trait _WithMappingTriggerPredicateEval {
+    fn eval_mapping_predicate(&self, exe_ctx: Option<&impl TfmExecCtx>) -> bool;
+}
+
+pub(crate) trait WithMappingTriggerPredicateMut {
+    type PredicateMutT<'s>
+    where
+        Self: 's;
+    fn triggers_mapping_pred_mut(&mut self) -> Self::PredicateMutT<'_>;
+}
+
+// -------------------------------------------------
 
 impl std::fmt::Display for Mapping {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -456,5 +472,86 @@ impl WithRuntimeId for Mapping {
 
     fn assign_new_id(&mut self) {
         self.id = Default::default()
+    }
+}
+
+// ------------------------------------------------
+#[derive(Debug, PartialOrd, PartialEq, Copy, Clone)]
+pub(crate) struct _SanPolicyBool;
+impl<SanProviderT> PortSanPolicy<SanProviderT> for _SanPolicyBool {
+    fn san_policy_doc_str() -> &'static str {
+        "Any non-zero value is converted to 1"
+    }
+
+    fn san_policy_sanitize_numeric_value(value: SanProviderT::ValueT) -> SanProviderT::ValueT
+    where
+        SanProviderT: crate::schemas_value_port::WithNumericValueSanitizerStatic,
+        SanProviderT::ValueT: num_traits::Num,
+    {
+        if value.is_zero() {
+            value
+        } else {
+            SanProviderT::ValueT::one()
+        }
+    }
+}
+
+#[derive(
+    Debug,
+    strum_macros::Display,
+    Default,
+    Clone,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+    PartialEq,
+    PartialOrd,
+    EnumString,
+    EnumIter,
+)]
+#[serde(rename = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub(crate) enum MappingTriggerPredicate {
+    #[default]
+    #[serde(alias = "on", alias = "active", alias = "drive")]
+    Always,
+    #[serde(alias = "off", alias = "passive", alias = "observe")]
+    Never,
+    // TODO: edge/level detection and other may go here.
+    #[serde(skip /* TODO: not supported yet */, alias = "custom", alias = "conditional", alias = "drive_if")]
+    Conditionally___(/*reeval_on_base_tick: bool, transformation:*/ Box<TfmSeqCfg>),
+}
+
+impl MappingTriggerPredicate {
+    pub(crate) fn is_custom(&self) -> bool {
+        matches!(self, Self::Conditionally___(..))
+    }
+
+    pub(crate) fn _get_custom_predicate_mut(&mut self) -> Option<&mut Box<TfmSeqCfg>> {
+        if let Self::Conditionally___(pred) = self {
+            Some(pred)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn _is_always_on(&self) -> bool {
+        matches!(self, Self::Always)
+    }
+
+    pub(crate) fn is_always_off(&self) -> bool {
+        matches!(self, Self::Never)
+    }
+
+    pub(crate) fn is_default(&self) -> bool {
+        Self::default() == *self
+    }
+
+    pub(crate) fn _evaluate(&self, value: BaseNumT, exe_ctx: &impl TfmExecCtx) -> bool {
+        match self {
+            MappingTriggerPredicate::Always => true,
+            MappingTriggerPredicate::Never => false,
+            MappingTriggerPredicate::Conditionally___(tfm) => !tfm.exec(value, exe_ctx).is_zero(),
+        }
     }
 }

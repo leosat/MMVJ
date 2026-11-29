@@ -381,6 +381,7 @@ impl Config {
                             device_matcher_key: d.device_matcher_key.clone(),
                             control_matcher_key: d.control_matcher_key.clone(),
                             control_matcher: ControlMatchers::Hid(hid_control.clone()),
+                            triggers_mapping: d.triggers_mapping.clone(),
                         }));
                     }
 
@@ -405,6 +406,7 @@ impl Config {
                             device_matcher_key: d.device_matcher_key.clone(),
                             control_matcher_key: d.control_matcher_key.clone(),
                             control_matcher: ControlMatchers::Hid(expanded_control_matcher.clone()),
+                            triggers_mapping: d.triggers_mapping.clone(),
                         }));
                     }
 
@@ -480,6 +482,7 @@ impl Config {
                             device_matcher_key: d.device_matcher_key.clone(),
                             control_matcher_key: d.control_matcher_key.clone(),
                             control_matcher: ControlMatchers::Midi(midi_control),
+                            triggers_mapping: d.triggers_mapping.clone(),
                         }))
                     } else {
                         bail!("Failed to resolve dynamic value source referring to a device control {dyn_value:#?}",)
@@ -491,6 +494,7 @@ impl Config {
                     Ok(DynValueRefs::Variable(crate::schemas_value::VariableRef {
                         variable_key: k.clone(),
                         variable: v.clone(),
+                        triggers_mapping: var.triggers_mapping.clone(),
                     }))
                 } else {
                     bail!("Variable {} definition is not found", var.variable_key)

@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use crate::base_num::{BaseAtomicT, base_num_to_base_int};
 use crate::num_interval::NumIntervalValue;
 use crate::schemas_common::{ObjId, WithRuntimeId};
+use crate::schemas_mapping::WithMappingTriggerPredicateMut;
 use crate::schemas_transform::TfmSeqCfg;
 use crate::schemas_value::{
     AutoOrManual, InputValueMetadata, TfmValueData, ValueDsts, ValueIface, ValueSrcs, ValueXrcs,
@@ -22,12 +23,6 @@ use traversable::{Traversable, TraversableMut};
 use crate::{base_num::BaseNumT, num_interval::NumInterval};
 
 // -------------------------------------------------
-pub(crate) trait WithMappingTriggerPredicate {
-    type PredicateT;
-    fn _eval_triggers_mapping_pred(&self) -> bool;
-    fn _set_triggers_mapping_pred(&mut self, pred: Self::PredicateT);
-    fn _get_triggers_mapping_pred(&mut self) -> Self::PredicateT;
-}
 
 impl<InnerT, SanT, RemapT, TfmT> WithLastKnownIO for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
@@ -65,8 +60,7 @@ where
 }
 
 // --------------------------------------------------------
-pub(crate) trait ValuePortIface:
-    WithMappingTriggerPredicate + WithSelfSanitize + WithDeviceControlMatcherRef
+pub(crate) trait ValuePortIface: WithSelfSanitize + WithDeviceControlMatcherRef // + WithMappingTriggerPredicateMut
 {
     type InnerT: ValueIface;
     type RemapT: PortRemapPolicy<<Self::InnerT as WithNumericValue>::ValueT>;
@@ -154,9 +148,6 @@ enum ValuePortSerdeHelper<InnerT: ValueIface> {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[serde(alias = "remap_from_interval", alias = "remap_to_interval")]
         remap: Option<NumInterval<InnerT::ValueT>>,
-        #[serde(skip_serializing_if = "crate::schemas_common::is_false")]
-        #[serde(default)]
-        triggers_mapping: bool,
     },
     AsInner(InnerT),
 }
@@ -173,11 +164,9 @@ where
             ValuePortSerdeHelper::AsInner(i) => i.into(),
             ValuePortSerdeHelper::AsPort {
                 remap,
-                triggers_mapping,
                 value,
                 transformation,
             } => Self {
-                triggers_mapping,
                 inner: value,
                 remap_policy: RemapT::new(remap),
                 tfm_policy: {
@@ -214,7 +203,6 @@ where
         } else {
             ValuePortSerdeHelper::AsPort {
                 remap: port.remap_policy.remap_pol_get_interval(),
-                triggers_mapping: port.triggers_mapping,
                 value: port.inner,
                 transformation: port.tfm_policy.transformation_ref().cloned(),
             }
@@ -443,8 +431,6 @@ pub(crate) struct ValuePort<
     #[traverse(skip)]
     remap_policy: RemapT,
     tfm_policy: Box<TfmT>,
-    #[traverse(skip)]
-    triggers_mapping: bool,
     #[serde(skip)]
     #[traverse(skip)]
     _port_effective_interval: NumInterval<<InnerT as WithNumericValue>::ValueT>,
@@ -513,7 +499,6 @@ where
             && self.san_policy == other.san_policy
             && self.remap_policy == other.remap_policy
             && self.tfm_policy == other.tfm_policy
-            && self.triggers_mapping == other.triggers_mapping
             && self._port_effective_interval == other._port_effective_interval
             && self._port_effective_relativity == other._port_effective_relativity
             && self._port_identity_string == other._port_identity_string
@@ -541,10 +526,6 @@ where
             ord => return ord,
         }
         match self.tfm_policy.partial_cmp(&other.tfm_policy) {
-            Some(core::cmp::Ordering::Equal) => {}
-            ord => return ord,
-        }
-        match self.triggers_mapping.partial_cmp(&other.triggers_mapping) {
             Some(core::cmp::Ordering::Equal) => {}
             ord => return ord,
         }
@@ -576,7 +557,6 @@ where
             inner: Default::default(),
             remap_policy: Default::default(),
             tfm_policy: Default::default(),
-            triggers_mapping: Default::default(),
             _port_effective_interval: Default::default(),
             _port_effective_relativity: Default::default(),
             _port_identity_string: Default::default(),
@@ -707,6 +687,23 @@ where
                 .or(inner_interval.into())
                 .unwrap();
         }
+    }
+}
+
+impl<InnerT, SanT, RemapT, TfmT> WithMappingTriggerPredicateMut for ValuePort<InnerT, SanT, RemapT, TfmT>
+where
+    InnerT: ValueIface,
+    SanT: PortSanPolicy<InnerT>,
+    RemapT: PortRemapPolicy<InnerT::ValueT>,
+    TfmT: TfmPolicyIface,
+{
+    type PredicateMutT<'s>
+        = <InnerT as WithMappingTriggerPredicateMut>::PredicateMutT<'s>
+    where
+        Self: 's;
+
+    fn triggers_mapping_pred_mut(&mut self) -> Self::PredicateMutT<'_> {
+        self.inner.triggers_mapping_pred_mut()
     }
 }
 
@@ -894,28 +891,6 @@ where
 
 // -----------------------------
 
-impl<InnerT, SanT, RemapT, TfmT> WithMappingTriggerPredicate for ValuePort<InnerT, SanT, RemapT, TfmT>
-where
-    InnerT: ValueIface,
-    SanT: PortSanPolicy<InnerT>,
-    RemapT: PortRemapPolicy<InnerT::ValueT>,
-    TfmT: TfmPolicyIface,
-{
-    type PredicateT = bool;
-
-    fn _eval_triggers_mapping_pred(&self) -> bool {
-        self.triggers_mapping
-    }
-
-    fn _set_triggers_mapping_pred(&mut self, pred: Self::PredicateT) {
-        self.triggers_mapping = pred;
-    }
-
-    fn _get_triggers_mapping_pred(&mut self) -> Self::PredicateT {
-        self.triggers_mapping
-    }
-}
-
 impl<InnerT: ValueIface + WithNumIntervalSanitizerStatic + TfmPolicyDefaultChoice> WithNumIntervalSanitizerStatic
     for ValuePort<InnerT, SanPolicyUseFromPortInner>
 where
@@ -963,6 +938,7 @@ macro_rules! make_port_inner_nutype {
                                 constructor(visibility = pub(crate)),
                                 default = $inner_default ,
                                 derive( From, Debug, Clone, AsRef, Serialize, Deserialize, PartialEq, PartialOrd),
+                                derive_unchecked( derive_more::AsMut ),
                                 sanitize(with = $nutype_san)
                                 )]
         pub(crate) struct $name($inner);
@@ -1100,6 +1076,19 @@ macro_rules! make_port_inner_nutype {
                 *self = Self::new(tmp)
             }
         }
+
+
+        impl $crate::schemas_mapping::WithMappingTriggerPredicateMut for $name {
+            type PredicateMutT<'s>
+                = Option<&'s mut $crate::schemas_mapping::MappingTriggerPredicate>
+            where
+                Self: 's;
+
+            fn triggers_mapping_pred_mut(&mut self) -> Self::PredicateMutT<'_> {
+                self.as_mut().triggers_mapping_pred_mut()
+            }
+        }
+
     };
 }
 
@@ -1197,6 +1186,7 @@ mod testing {
             DynValueRefs::Variable(VariableRef {
                 variable_key: "test".into(),
                 variable: Default::default(),
+                triggers_mapping: Default::default(),
             })
         };
 
@@ -1294,6 +1284,7 @@ mod testing {
                 device_matcher_key: "test".into(),
                 control_matcher_key: "test".into(),
                 control_matcher: ControlMatchers::Hid(Default::default()),
+                triggers_mapping: Default::default(),
             })
         }
 

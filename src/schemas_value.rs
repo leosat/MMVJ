@@ -15,12 +15,18 @@ use std::{
     },
 };
 
-use crate::{base_num::BaseIntNumT, config::WithSelfSanitize, relativity::Relativity};
-use crate::{mapping::WithMappingTriggerPredicate, num_interval::ZERO_INTERVAL};
+use crate::{
+    base_num::BaseIntNumT,
+    config::WithSelfSanitize,
+    relativity::Relativity,
+    schemas_mapping::{_WithMappingTriggerPredicateEval, MappingTriggerPredicate},
+    tfm_exec::TfmExecCtx,
+};
 use crate::{
     num_interval::UNIT_INTERVAL,
     schemas_value_port::{WithNumIntervalSanitizerStatic, WithNumericValueSanitizerStatic},
 };
+use crate::{num_interval::ZERO_INTERVAL, schemas_mapping::WithMappingTriggerPredicateMut};
 use crossbeam_utils::CachePadded;
 use deserialize_untagged_verbose_error::DeserializeUntaggedVerboseError;
 use garde::{Validate, rules::range::Bounds};
@@ -58,6 +64,7 @@ pub(crate) trait ValueIface:
     + WithLastKnownIO
     + WithNumericValueSettable
     + WithNumericValueSanitizerStatic
+    + WithMappingTriggerPredicateMut
     + Serialize
     + for<'de> Deserialize<'de>
     + JsonSchema
@@ -285,14 +292,6 @@ impl WithSelfSanitize for VariableCfg {
     }
 }
 
-impl WithMappingTriggerPredicate for VariableCfg {
-    type TriggersMappingIn = ();
-
-    fn triggers_mapping(&self, _ctx: Self::TriggersMappingIn) -> bool {
-        false
-    }
-}
-
 impl WithNumIntervalMut for VariableCfg {
     fn interval_mut(&mut self) -> &mut NumInterval<Self::ValueT> {
         &mut self.interval
@@ -371,6 +370,9 @@ impl WithNumInterval for VariableCfg {
 #[derive(JsonSchema, Debug, Clone, Deserialize, Serialize, TraversableMut, Traversable)]
 pub(crate) struct VariableRef {
     #[traverse(skip)]
+    #[serde(default, skip_serializing_if = "MappingTriggerPredicate::is_default")]
+    pub(crate) triggers_mapping: MappingTriggerPredicate,
+    #[traverse(skip)]
     #[serde(alias = "var")]
     #[serde(rename = "var")]
     pub(crate) variable_key: String,
@@ -382,14 +384,6 @@ pub(crate) struct VariableRef {
 impl PartialEq for VariableRef {
     fn eq(&self, other: &Self) -> bool {
         self.variable_key == other.variable_key
-    }
-}
-
-impl WithMappingTriggerPredicate for VariableRef {
-    type TriggersMappingIn = ();
-
-    fn triggers_mapping(&self, ctx: Self::TriggersMappingIn) -> bool {
-        self.variable.triggers_mapping(ctx)
     }
 }
 
@@ -438,17 +432,6 @@ impl WithDeviceControlMatcherRef for ValueSrcs {
     }
 }
 
-impl WithMappingTriggerPredicate for ValueSrcs {
-    type TriggersMappingIn = ();
-
-    fn triggers_mapping(&self, ctx: Self::TriggersMappingIn) -> bool {
-        match self {
-            ValueSrcs::Static(_) => false,
-            ValueSrcs::Dynamic(d) => d.triggers_mapping(ctx),
-        }
-    }
-}
-
 impl WithDeviceControlMatcherRef for ValueDsts {
     fn get_device_control_matcher_ref(&self) -> Option<&crate::schemas_value::DeviceControlMatcherRef> {
         if let Self::Dynamic(DynValueRefs::DeviceControlMatcher(d)) = self {
@@ -463,6 +446,9 @@ impl WithDeviceControlMatcherRef for ValueDsts {
 
 #[derive(JsonSchema, Debug, Clone, Serialize, Deserialize, TraversableMut, Traversable)]
 pub(crate) struct DeviceControlMatcherRef {
+    #[traverse(skip)]
+    #[serde(default, skip_serializing_if = "MappingTriggerPredicate::is_default")]
+    pub(crate) triggers_mapping: MappingTriggerPredicate,
     #[serde(rename = "dev")]
     #[serde(alias = "device")]
     #[serde(alias = "device-matcher")]
@@ -484,11 +470,41 @@ impl PartialEq for DeviceControlMatcherRef {
     }
 }
 
-impl WithMappingTriggerPredicate for DeviceControlMatcherRef {
-    type TriggersMappingIn = ();
+impl _WithMappingTriggerPredicateEval for ValueSrcs {
+    fn eval_mapping_predicate(&self, exe_ctx: Option<&impl TfmExecCtx>) -> bool {
+        match self {
+            ValueSrcs::Static(_) => false,
+            ValueSrcs::Dynamic(d) => d.eval_mapping_predicate(exe_ctx),
+        }
+    }
+}
 
-    fn triggers_mapping(&self, ctx: Self::TriggersMappingIn) -> bool {
-        self.control_matcher.triggers_mapping(ctx)
+impl _WithMappingTriggerPredicateEval for DynValueRefs {
+    fn eval_mapping_predicate(&self, exe_ctx: Option<&impl TfmExecCtx>) -> bool {
+        match self {
+            crate::schemas_value::DynValueRefs::DeviceControlMatcher(dcm) => {
+                if let Some(ctx) = exe_ctx {
+                    dcm.triggers_mapping._evaluate(self.get_numeric_value(), ctx)
+                } else {
+                    dcm.triggers_mapping._evaluate(self.get_numeric_value(), &())
+                }
+            }
+            crate::schemas_value::DynValueRefs::Variable(..) => false,
+        }
+    }
+}
+
+impl WithMappingTriggerPredicateMut for DynValueRefs {
+    type PredicateMutT<'s>
+        = &'s mut MappingTriggerPredicate
+    where
+        Self: 's;
+
+    fn triggers_mapping_pred_mut(&mut self) -> Self::PredicateMutT<'_> {
+        match self {
+            DynValueRefs::DeviceControlMatcher(d) => &mut d.triggers_mapping,
+            DynValueRefs::Variable(v) => &mut v.triggers_mapping,
+        }
     }
 }
 
@@ -530,17 +546,6 @@ pub(crate) fn dummy_control_matcher() -> ControlMatchers {
 pub(crate) enum DynValueRefs {
     DeviceControlMatcher(DeviceControlMatcherRef),
     Variable(VariableRef),
-}
-
-impl WithMappingTriggerPredicate for DynValueRefs {
-    type TriggersMappingIn = ();
-
-    fn triggers_mapping(&self, ctx: Self::TriggersMappingIn) -> bool {
-        match self {
-            DynValueRefs::DeviceControlMatcher(d) => d.triggers_mapping(ctx),
-            DynValueRefs::Variable(v) => v.triggers_mapping(ctx),
-        }
-    }
 }
 
 impl WithDeviceControlMatcherRef for DynValueRefs {
@@ -749,6 +754,57 @@ pub(crate) enum ValueSrcs {
 //         }
 //     }
 // }
+
+impl WithMappingTriggerPredicateMut for ValueTargets {
+    type PredicateMutT<'s>
+        = Option<&'s mut MappingTriggerPredicate>
+    where
+        Self: 's;
+
+    fn triggers_mapping_pred_mut(&mut self) -> Self::PredicateMutT<'_> {
+        match self {
+            ValueTargets::Src(s) => s.triggers_mapping_pred_mut(),
+            ValueTargets::Dst(d) => d.triggers_mapping_pred_mut(),
+            ValueTargets::Xrc(x) => x.triggers_mapping_pred_mut(),
+        }
+    }
+}
+
+impl WithMappingTriggerPredicateMut for ValueXrcs {
+    type PredicateMutT<'s>
+        = Option<&'s mut MappingTriggerPredicate>
+    where
+        Self: 's;
+
+    fn triggers_mapping_pred_mut(&mut self) -> Self::PredicateMutT<'_> {
+        None
+    }
+}
+
+impl WithMappingTriggerPredicateMut for ValueDsts {
+    type PredicateMutT<'s>
+        = Option<&'s mut MappingTriggerPredicate>
+    where
+        Self: 's;
+
+    fn triggers_mapping_pred_mut(&mut self) -> Self::PredicateMutT<'_> {
+        None
+    }
+}
+
+impl WithMappingTriggerPredicateMut for ValueSrcs {
+    type PredicateMutT<'s>
+        = Option<&'s mut MappingTriggerPredicate>
+    where
+        Self: 's;
+
+    fn triggers_mapping_pred_mut(&mut self) -> Self::PredicateMutT<'_> {
+        match self {
+            ValueSrcs::Static(_) => None,
+            ValueSrcs::Dynamic(d) => Some(d.triggers_mapping_pred_mut()),
+        }
+    }
+}
 
 impl ValueIface for ValueSrcs {
     fn value_identity(&self) -> String {

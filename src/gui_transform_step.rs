@@ -1,4 +1,5 @@
 use crate::base_num::BaseNumT;
+use crate::gui_common::GuiAction;
 use crate::gui_common::OptionallyWindowed;
 use crate::gui_common::clear_dynamic_targets_cache;
 use crate::gui_common::collect_and_cache_dyn_dsts;
@@ -115,7 +116,7 @@ fn draw_graph_docked_or_windowed(
 
         OptionallyWindowed::new(ui.scope_id().with(tfm_step.get_id()).with("io graph"))
             .with_title(format!("{} transform input-output monitor.", tfm_step))
-            .with_initial_trigger_ui(|ui| -> bool {
+            .with_initial_trigger_ui(|ui| -> GuiAction {
                 let ret = ui
                     .button(egui_phosphor::regular::APP_WINDOW)
                     .on_hover_text("Open graph in a separate window")
@@ -128,16 +129,18 @@ fn draw_graph_docked_or_windowed(
                     graph_displayed.set(true);
                 });
 
-                ret
+                if ret { GuiAction::WindowOpen } else { GuiAction::None }
             })
             .with_placeholder_ui(|ui| {
                 ui.label("... live monitor graph window opened ... ");
+                GuiAction::None
             })
             .with_window_ui(|ui| {
                 if let Some(gui_graph) = gui_graphs.borrow_mut().get_mut(&tfm_step.get_graph_hash_key_string()) {
                     draw_graph(tfm_step, gui_graph, ui);
                 }
                 graph_displayed.set(true);
+                GuiAction::None
             })
             .show(ui);
     });
@@ -1074,6 +1077,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
             gui_out = bool_to_simple_change_gui_cmd(true);
         }
 
+        ui.separator();
         ui.horizontal(|ui| {
             if !gui_in.1.mode.is_reactive() && self.common_state_ref().is_out_relative() {
                 ui.label(").assign_out_range(");
@@ -1615,10 +1619,15 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                             if separator {
                                 ui.separator();
                             }
-                            ui.button(title).on_hover_text(hover_str).clicked()
+                            if ui.button(title).on_hover_text(hover_str).clicked() {
+                                GuiAction::WindowOpen
+                            } else {
+                                GuiAction::None
+                            }
                         })
                         .with_placeholder_ui(|ui| {
                             ui.label(format!("{title} editor window opened..."));
+                            GuiAction::None
                         })
                         .with_window_ui(|ui| {
                             egui::ScrollArea::vertical().max_height(f32::INFINITY).show(ui, |ui| {
@@ -1784,6 +1793,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                     });
                                 }
                             });
+                            GuiAction::None
                         });
 
                     aux_data_opt_windowed.show(ui);
@@ -1800,9 +1810,16 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
         let script_doc_str = self.script_doc_str();
         OptionallyWindowed::new(ui.scope_id().with("Script text"))
             .with_title("Script editor")
-            .with_initial_trigger_ui(|ui| ui.button("Edit script").on_hover_text(script_doc_str).clicked())
+            .with_initial_trigger_ui(|ui| {
+                if ui.button("Edit script").on_hover_text(script_doc_str).clicked() {
+                    GuiAction::WindowOpen
+                } else {
+                    GuiAction::None
+                }
+            })
             .with_placeholder_ui(|ui| {
                 ui.label("Script is being edited...");
+                GuiAction::None
             })
             .with_window_min_width(500.0)
             .with_window_ui(|ui| {
@@ -1820,6 +1837,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                         )
                         .changed()
                 });
+                GuiAction::None
             })
             .show(ui);
 

@@ -399,6 +399,8 @@ pub(crate) fn clear_clipping_indicators_cache(ui: &mut egui::Ui) {
     })
 }
 
+unsafe impl Sync for DynValueRefs {}
+
 fn get_or_create_dynamic_targets_cache(cache: &mut IdTypeMap) -> &mut HashMap<egui::Id, Vec<DynValueRefs>> {
     cache.get_temp_mut_or_insert_with(egui::Id::unique("DYNAMIC TARGETS CACHE"), Default::default)
 }
@@ -486,23 +488,27 @@ pub(crate) fn draw_regex_editor(in_regex: &mut regex::Regex, ui: &mut egui::Ui) 
 }
 
 // -----------------
-
-fn default_ui_callback(_ui: &mut egui::Ui) {}
-fn default_trigger_callback(_ui: &mut egui::Ui) -> bool {
-    false
+fn default_placeholder_callback(_ui: &mut egui::Ui) -> GuiAction {
+    Default::default()
+}
+fn default_window_callback(_ui: &mut egui::Ui) -> GuiAction {
+    Default::default()
+}
+fn default_trigger_callback(_ui: &mut egui::Ui) -> GuiAction {
+    Default::default()
 }
 
 pub(crate) struct OptionallyWindowed<
     's,
     WindowTitleT = &'s str,
-    PlaceholderUiT = fn(&mut egui::Ui),
-    WindowUiT = fn(&mut egui::Ui),
-    TriggerUiT = fn(&mut egui::Ui) -> bool,
+    PlaceholderUiT = fn(&mut egui::Ui) -> GuiAction,
+    WindowUiT = fn(&mut egui::Ui) -> GuiAction,
+    TriggerUiT = fn(&mut egui::Ui) -> GuiAction,
 > where
     WindowTitleT: egui::IntoAtoms<'s>,
-    PlaceholderUiT: FnOnce(&mut egui::Ui),
-    WindowUiT: FnOnce(&mut egui::Ui),
-    TriggerUiT: FnOnce(&mut egui::Ui) -> bool,
+    PlaceholderUiT: FnOnce(&mut egui::Ui) -> GuiAction,
+    WindowUiT: FnOnce(&mut egui::Ui) -> GuiAction,
+    TriggerUiT: FnOnce(&mut egui::Ui) -> GuiAction,
 {
     window_id: egui::Id,
     window_title: WindowTitleT,
@@ -520,14 +526,22 @@ impl<'s> Default for OptionallyWindowed<'s> {
     }
 }
 
+#[derive(Default)]
+pub(crate) enum GuiAction {
+    #[default]
+    None,
+    WindowOpen,
+    WindowClose,
+}
+
 impl<'s> OptionallyWindowed<'s> {
     pub(crate) fn new(window_id: egui::Id) -> Self {
         Self {
             window_id,
             window_title: "",
             window_initial_trigger_ui: default_trigger_callback,
-            window_opened_placeholder_ui: default_ui_callback,
-            window_ui: default_ui_callback,
+            window_opened_placeholder_ui: default_placeholder_callback,
+            window_ui: default_window_callback,
             _lifetime: std::marker::PhantomData,
             window_min_width: Self::DEFAULT_MIN_WIDTH,
             window_min_height: Self::DEFAULT_MIN_HEIGHT,
@@ -539,9 +553,9 @@ impl<'s, WindowTitleT, PlaceholderUiT, WindowUiT, TriggerUiT>
     OptionallyWindowed<'s, WindowTitleT, PlaceholderUiT, WindowUiT, TriggerUiT>
 where
     WindowTitleT: egui::IntoAtoms<'s>,
-    PlaceholderUiT: FnOnce(&mut egui::Ui),
-    WindowUiT: FnOnce(&mut egui::Ui),
-    TriggerUiT: FnOnce(&mut egui::Ui) -> bool,
+    PlaceholderUiT: FnOnce(&mut egui::Ui) -> GuiAction,
+    WindowUiT: FnOnce(&mut egui::Ui) -> GuiAction,
+    TriggerUiT: FnOnce(&mut egui::Ui) -> GuiAction,
 {
     const DEFAULT_MIN_WIDTH: f32 = 300.0;
     const DEFAULT_MIN_HEIGHT: f32 = 100.0;
@@ -579,7 +593,7 @@ where
         window_initial_trigger_ui: NewTriggerUiT,
     ) -> OptionallyWindowed<'s, WindowTitleT, PlaceholderUiT, WindowUiT, NewTriggerUiT>
     where
-        NewTriggerUiT: FnOnce(&mut egui::Ui) -> bool,
+        NewTriggerUiT: FnOnce(&mut egui::Ui) -> GuiAction,
     {
         OptionallyWindowed {
             window_id: self.window_id,
@@ -599,7 +613,7 @@ where
         window_opened_placeholder_ui: NewPlaceholderUiT,
     ) -> OptionallyWindowed<'s, WindowTitleT, NewPlaceholderUiT, WindowUiT, TriggerUiT>
     where
-        NewPlaceholderUiT: FnOnce(&mut egui::Ui),
+        NewPlaceholderUiT: FnOnce(&mut egui::Ui) -> GuiAction,
     {
         OptionallyWindowed {
             window_id: self.window_id,
@@ -619,7 +633,7 @@ where
         window_ui: NewWindowUiT,
     ) -> OptionallyWindowed<'s, WindowTitleT, PlaceholderUiT, NewWindowUiT, TriggerUiT>
     where
-        NewWindowUiT: FnOnce(&mut egui::Ui),
+        NewWindowUiT: FnOnce(&mut egui::Ui) -> GuiAction,
     {
         OptionallyWindowed {
             window_id: self.window_id,
@@ -657,15 +671,21 @@ where
         let mut window_opened = ui.data_mut(|d| *d.get_temp_mut_or_default::<bool>(self.window_id));
 
         if window_opened {
-            (self.window_opened_placeholder_ui)(ui);
-            egui::Window::new(self.window_title)
+            if matches!((self.window_opened_placeholder_ui)(ui), GuiAction::WindowClose) {
+                window_opened = false;
+            };
+            if let Some(r) = egui::Window::new(self.window_title)
                 .open(&mut window_opened)
                 .min_width(self.window_min_width)
                 .min_height(self.window_min_height)
                 .resizable(true)
                 .id(self.window_id)
-                .show(ui.ctx(), |ui| (self.window_ui)(ui));
-        } else if (self.window_initial_trigger_ui)(ui) {
+                .show(ui.ctx(), |ui| (self.window_ui)(ui))
+                && let Some(GuiAction::WindowClose) = r.inner
+            {
+                window_opened = false;
+            };
+        } else if matches!((self.window_initial_trigger_ui)(ui), GuiAction::WindowOpen) {
             window_opened = true;
         }
 

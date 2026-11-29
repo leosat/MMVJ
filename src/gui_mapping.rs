@@ -1,15 +1,17 @@
 use crate::config::{MORE_DEBUG, WithSelfSanitize};
 use crate::gui_common::{
-    DrawEgui, GuiCmd, GuiDndJobMoveTfmStep, bool_to_simple_change_gui_cmd, clear_clipping_indicators_cache,
-    clear_dynamic_targets_cache, collect_and_cache_dyn_dsts, collect_and_cache_dyn_srcs, draw_button_to_window,
-    draw_collapsing_ui, draw_dyn_value_refs_list,
+    DrawEgui, GuiAction, GuiCmd, GuiDndJobMoveTfmStep, OptionallyWindowed, bool_to_simple_change_gui_cmd,
+    clear_clipping_indicators_cache, clear_dynamic_targets_cache, collect_and_cache_dyn_dsts,
+    collect_and_cache_dyn_srcs, draw_button_to_window, draw_collapsing_ui, draw_dyn_value_refs_list,
 };
 use crate::gui_transform_step::GuiInCommon;
 use crate::gui_value::{GuiInValue, GuiInValueEditParams};
 use crate::mapping::MappingEngineCmd;
 
+use strum::IntoEnumIterator;
+
 use crate::schemas_common::WithRuntimeId;
-use crate::schemas_mapping::Mapping;
+use crate::schemas_mapping::{Mapping, MappingTriggerPredicate};
 use crate::schemas_transform::TfmCfgDuplicateTreeWithNewState;
 use crate::schemas_transform::{TfmSeqCfg, TfmStepCfg};
 use crate::schemas_value::{DynValueRefs, ValueDsts};
@@ -442,5 +444,110 @@ impl traversable::VisitorMut for DndJobMoveTfmStep_Visitor {
             }
         }
         std::ops::ControlFlow::Continue(())
+    }
+}
+
+// --------------------------
+//
+impl MappingTriggerPredicate {
+    const fn variant_button_text_ref(&self) -> &'static str {
+        match self {
+            MappingTriggerPredicate::Always => "Yes, run this mapping on every value update",
+            MappingTriggerPredicate::Never => "No, do not run this mapping on value update",
+            MappingTriggerPredicate::Conditionally___(..) => "Conditionally trigger mapping based on custom predicate",
+        }
+    }
+
+    const fn variant_description_ref(&self) -> &'static str {
+        match self {
+            MappingTriggerPredicate::Always => "Triggers mapping whenever value is updated.",
+            MappingTriggerPredicate::Never => "Does not trigger mapping on value update.",
+            MappingTriggerPredicate::Conditionally___(..) => {
+                "Conditionally triggers mapping based on custom predicate \
+            evaluated on value update or every base tick, if configured."
+            }
+        }
+    }
+}
+
+impl<'s> DrawEgui<'s> for MappingTriggerPredicate {
+    type In = GuiInValue<'s>;
+    type Out = Option<GuiCmd>;
+
+    fn egui(&mut self, mut gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+        let mut gui_out = None;
+
+        match gui_in {
+            GuiInValue::Edit(params) => {
+                ui.push_id(self as *mut _, |ui| {
+                    let button_icon = match self {
+                        MappingTriggerPredicate::Always => egui_phosphor::regular::BICYCLE,
+                        MappingTriggerPredicate::Never => egui_phosphor::regular::BINOCULARS,
+                        MappingTriggerPredicate::Conditionally___(..) => egui_phosphor::regular::CIRCLE_WAVY_QUESTION,
+                    };
+
+                    let button_on_hover = self.variant_description_ref();
+
+                    OptionallyWindowed::new(ui.scope_id().with("mapping trigger"))
+                        .with_title("Triggers mapping?")
+                        .with_initial_trigger_ui(|ui| {
+                            if ui
+                                .button(egui::RichText::new(button_icon).size(16.0))
+                                .on_hover_text(button_on_hover)
+                                .clicked()
+                            {
+                                GuiAction::WindowOpen
+                            } else {
+                                GuiAction::None
+                            }
+                        })
+                        .with_window_ui(|ui| {
+                            ui.separator();
+                            ui.label(
+                                "Does value update in the source of this value port result \
+                            in mapping execution?",
+                            );
+
+                            ui.separator();
+                            for variant in Self::iter() {
+                                if variant.is_custom() {
+                                    continue; // TODO: not supported yet.
+                                }
+
+                                if ui
+                                    .selectable_label(
+                                        std::mem::discriminant(self) == std::mem::discriminant(&variant),
+                                        variant.variant_button_text_ref(),
+                                    )
+                                    .on_hover_text(variant.variant_description_ref())
+                                    .clicked()
+                                {
+                                    *self = variant;
+                                    gui_out = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
+
+                                    if !self.is_custom() {
+                                        return GuiAction::WindowClose;
+                                    }
+                                };
+                            }
+
+                            if let Self::Conditionally___(custom_predicate_port) = self {
+                                ui.vertical(|ui| {
+                                    gui_in.set_value_choice_ctx(Some(ValueUsageContext::TfmStepAuxSrc));
+                                    if let Some(out) = custom_predicate_port.egui(*params.gui_common_ctx, ui) {
+                                        gui_out = Some(out);
+                                    }
+                                });
+                            }
+
+                            GuiAction::None
+                        })
+                        .show(ui);
+                });
+            }
+            GuiInValue::Display { .. } => {}
+        }
+
+        gui_out
     }
 }
