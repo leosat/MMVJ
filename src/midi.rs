@@ -5,7 +5,6 @@ use crate::device_and_device_manager::{
     AvailableDeviceInfoIface, DeviceEvent, DeviceKind, DeviceManagerCommon, DeviceManagerStopMode,
     MatchesAvailableDeviceIface, OpenedDeviceInfo, OpenedDeviceInfoIface,
 };
-use crate::interner::intern_str;
 use crate::mapped_controls::MappedCtlsMidi;
 use crate::num_interval::NumInterval;
 use crate::schemas_common::ObjId;
@@ -332,7 +331,7 @@ impl MidiManager {
             let device_name = device.name.clone();
             let midi_in = MidiInput::new(&format!("{} {}", crate::config::APP_NAME, device_name))?;
             let ports = midi_in.ports();
-            let device_id = ObjId::from(intern_str(&device_name));
+            let device_id = ObjId::new_next();
             if device.port_index >= ports.len() {
                 bail!("Invalid port index");
             }

@@ -19,29 +19,12 @@ use crate::{
     num_interval::NumInterval,
 };
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Serialize, Debug, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct ObjId(usize);
-
-impl std::fmt::Debug for ObjId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // if let Some(str) = get_interned_str(self.0) {
-        //     f.write_str(str)
-        //         .inspect_err(|e| log::error!("Error while debug-printing ObjId {}", self.0));
-        // }
-        f.debug_tuple("ObjId").field(&self.0).finish()
-    }
-}
 
 impl DerefMut for ObjId {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.0
-    }
-}
-
-impl ObjId {
-    #[allow(unused)]
-    pub(crate) fn invalid() -> Self {
-        Self::from(usize::MAX)
     }
 }
 
@@ -51,13 +34,19 @@ impl std::fmt::Display for ObjId {
     }
 }
 
-impl Default for ObjId {
-    fn default() -> Self {
+impl ObjId {
+    pub(crate) fn new_next() -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(1);
         if crate::config::MORE_DEBUG {
             dbg!(format!("New id: {}", COUNTER.load(Ordering::Relaxed)));
         }
         Self(COUNTER.fetch_add(1, Ordering::Relaxed) as usize)
+    }
+}
+
+impl Default for ObjId {
+    fn default() -> Self {
+        Self::new_next()
     }
 }
 

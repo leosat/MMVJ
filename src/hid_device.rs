@@ -11,7 +11,6 @@ use crate::device_and_device_manager::MatchesAvailableDeviceIface;
 use crate::device_and_device_manager::WithDeviceClassification;
 use crate::hid_owned_and_ffb::X_AXIS_IDX;
 use crate::hid_owned_and_ffb::Y_AXIS_IDX;
-use crate::interner::intern_str;
 use crate::mapped_controls::MappedCtls;
 use crate::num_interval::NumInterval;
 use crate::num_interval::ZERO_INTERVAL;
@@ -433,7 +432,7 @@ impl HidDevice {
         let mut owned_virtual_device = None;
         let mut owned_virtual_device_thread_data: Option<CancellationToken> = None;
         let mut ctl_states = None;
-        let virtual_device_id = ObjId::from(intern_str(&format!("{}/{}", cfg_key, device_name)));
+        let virtual_device_id = ObjId::new_next();
         // ---
         if creation_spec.cfg_spec.virtual_device_is_ff_enabled() {
             // --- Objects remaining in local state ---
@@ -604,7 +603,7 @@ impl HidDevice {
         let (tx1, rx1) = tokio::sync::mpsc::channel::<DeviceThreadCmd>(MAX_DEVICE_EVENT_QUEUE_DEPTH);
         let (tx2, rx2) = tokio::sync::mpsc::channel::<DeviceThreadCmd>(MAX_DEVICE_EVENT_QUEUE_DEPTH);
         let cancellation_token = CancellationToken::new();
-        let opened_device_id = device_id.unwrap_or(ObjId::from(intern_str(&device_name)));
+        let opened_device_id = device_id.unwrap_or(ObjId::new_next());
 
         let classification = platform_device.get_classification();
 
