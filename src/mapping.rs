@@ -775,7 +775,6 @@ impl<
         cfg: &'m Config,
         sched_queues: &'m mut MappingEngineSchedQueues,
         sched_ctx: MappingSchedContext,
-        debug: DebugLevel,
     ) where
         Self: 'm,
     {
@@ -813,10 +812,16 @@ impl<
                 &exe_ctx,
             );
 
-            Self::set_base_tick_enabled_on_device_control_for_mapping(mapping, debug);
+            Self::set_base_tick_enabled_on_device_control_for_mapping(mapping, exe_ctx.debug);
 
-            if debug.is_on() {
-                debug!("Mapped {} ({mapping}): {output} -> {output}", mapping.name);
+            if branches::unlikely(
+                (exe_ctx.debug.is_on() && !exe_ctx.is_base_tick())
+                    || (exe_ctx.debug_base_tick.is_on() && exe_ctx.is_base_tick()),
+            ) {
+                debug!(
+                    "Mapped {} ({mapping}): main src: {input} -> main dst: {output}",
+                    mapping.name
+                );
             }
         }
     }
@@ -854,7 +859,7 @@ impl<
             debug_base_tick: self.debug_base_tick.into(),
         };
 
-        Self::run_mappings(exe_ctx, &self.cfg, &mut self.sched_queues, sched_ctx, self.debug);
+        Self::run_mappings(exe_ctx, &self.cfg, &mut self.sched_queues, sched_ctx);
 
         if !sched_ctx.is_base() {
             self.sched_queues.mappings_by_ctx_mut(sched_ctx).clear();
