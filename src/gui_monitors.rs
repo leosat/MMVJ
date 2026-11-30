@@ -4,7 +4,7 @@ use crate::base_num::BaseNumT;
 use crate::gui_common::DrawEgui;
 use crate::num_interval::OutOfRangePolicy;
 use crate::schemas_ui::UiAxisMonitorCfg;
-use crate::schemas_value::{WithLastKnownIO, WithNumInterval};
+use crate::schemas_value::{WithNumInterval, WithNumericValue};
 
 //====================================================================================
 
@@ -60,7 +60,7 @@ impl<'s> DrawEgui<'s> for UiAxisMonitorCfg {
                             );
 
                             v.get_interval()
-                                .map_to_symm_unit::<BaseNumT>(v.get_last_known_io(), OutOfRangePolicy::Clamp)
+                                .map_to_symm_unit::<BaseNumT>(v.get_numeric_value(), OutOfRangePolicy::Clamp)
                         })
                         .unwrap_or_default(),
                     self.hold
@@ -75,7 +75,7 @@ impl<'s> DrawEgui<'s> for UiAxisMonitorCfg {
                             );
 
                             v.get_interval()
-                                .map_to_unit::<BaseNumT>(v.get_last_known_io(), OutOfRangePolicy::WarnIfDebugAndClamp)
+                                .map_to_unit::<BaseNumT>(v.get_numeric_value(), OutOfRangePolicy::WarnIfDebugAndClamp)
                         })
                         .unwrap_or_default(),
                 )
