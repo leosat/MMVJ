@@ -737,9 +737,29 @@ impl<'s> DrawEgui<'s> for IntegrateCfg {
         let mut gui_out = None;
         let gui_out_mut = &mut gui_out;
 
-        ui.label("( ");
+        ui.horizontal(|ui| {
+            let current_input = self.common_state_ref().get_last_known_io().0;
+            ui.label("(Input gain(");
+            if ui
+                .add(egui::Slider::new(&mut self.in_gain, 0.001..=1.0).logarithmic(false))
+                .changed()
+            {
+                *gui_out_mut = bool_to_simple_change_gui_cmd(true);
+            };
+            ui.label(")");
+            ui.label(
+                egui::RichText::new(format!(
+                    "* {:+011.04}",
+                    self.get_delta_acc_norm(current_input * self.in_gain, gui_in.mode.is_reactive())
+                ))
+                .monospace(),
+            );
+        });
+
+        ui.separator();
 
         ui.horizontal(|ui| {
+            ui.label(egui_phosphor::bold::PLUS);
             ui.label("Accumulator(");
             self.accumulator
                 .egui(
@@ -756,36 +776,7 @@ impl<'s> DrawEgui<'s> for IntegrateCfg {
             ui.label(")");
         });
 
-        ui.label(egui_phosphor::bold::PLUS);
-
-        let current_input = self.common_state_ref().get_last_known_io().0;
-
-        ui.horizontal(|ui| {
-            ui.label("Input gain(");
-            if ui
-                .add(egui::Slider::new(&mut self.in_gain, 0.001..=1.0).logarithmic(false))
-                .changed()
-            {
-                *gui_out_mut = bool_to_simple_change_gui_cmd(true);
-            };
-            ui.label(")");
-            ui.label(
-                egui::RichText::new(format!(
-                    "* {:+011.04} {}  {:+011.04} {} map to acc. range {} {} {:+011.04}",
-                    current_input,
-                    egui_phosphor::regular::ARROW_FAT_RIGHT,
-                    current_input * self.in_gain,
-                    egui_phosphor::regular::ARROW_FAT_RIGHT,
-                    self.accumulator.port_get_interval(),
-                    egui_phosphor::regular::ARROW_FAT_RIGHT,
-                    self.get_delta_acc_norm(current_input * self.in_gain, gui_in.mode.is_reactive())
-                ))
-                .monospace(),
-            );
-        });
-
-        ui.label(egui_phosphor::bold::PLUS);
-
+        ui.separator();
         ui.horizontal(|ui| {
             ui.label(").remap_to(");
             if self.out_interval.egui(
