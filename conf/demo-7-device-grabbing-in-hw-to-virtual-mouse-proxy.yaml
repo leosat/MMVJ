@@ -6,16 +6,22 @@ title: Grabbed HW mouse to Virtual Mouse simple mappings
 desc: |+
   This is the early WIP demo config showcasing device grabbing in one to one
   HW mouse to Virtual Mouse mapping scenario.
-  
-  Beware, this will grab any device that is a mouse and make it inaccessible
-  to other applications. If everything works fine, you shall have the same
-  experience with your mouse except for right button will not be working
-  due to corresponding mapping intentionally disabled for demo purpose.
-  
+
+  Beware, this will grab any device that is a mouse, make its events
+  inaccessible directly to other applications, while exposing virtual mouse
+  instead and proxying some (x/y movements, wheel and left button) original
+  mice events through it. Any other events can also be easily proxied
+  by adding corresponding control matchers in devices section and mappings
+  in mappings section.
+
+  Right button mapping already exists, but is intentionally disabled for
+  demo purpose. Enable it in mappings tab by clicking "play" in front of
+  corresponding mapping entry.
+
   NB: acceleration manipulation shall be added further.
-  
+
   Have fun!
-  
+
 global:
   base_rate: 60
   persistent_joysticks: false
