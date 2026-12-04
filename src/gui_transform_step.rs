@@ -1314,7 +1314,6 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
             });
         } else if let Some(ref mut custom_src) = self.custom_source {
             ui.horizontal(|ui| {
-                ui.set_max_width(200.0);
                 custom_src
                     .egui(
                         GuiInValue::Edit(GuiInValueEditParams {
