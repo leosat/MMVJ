@@ -180,10 +180,8 @@ where
 
 impl<'s, PortInnerT, SanPolicyT, RemapT, TfmT> DrawEgui<'s> for ValuePort<PortInnerT, SanPolicyT, RemapT, TfmT>
 where
-    <PortInnerT as WithNumericValue>::ValueT: eframe::emath::Numeric,
-    PortInnerT: WithLastKnownIO<LastKnownIOValueT = BaseNumT>,
-    Self: for<'r> WithMappingTriggerPredicateMut<PredicateMutT<'r> = Option<&'r mut MappingTriggerPredicate>>,
-    PortInnerT: for<'r> WithMappingTriggerPredicateMut<PredicateMutT<'r> = Option<&'r mut MappingTriggerPredicate>>,
+    PortInnerT: WithLastKnownIO<LastKnownIOValueT = BaseNumT>
+        + for<'r> WithMappingTriggerPredicateMut<PredicateMutT<'r> = Option<&'r mut MappingTriggerPredicate>>,
     RemapT: PortRemapPolicy<PortInnerT::ValueT>,
     TfmT: TfmPolicyIface,
     SanPolicyT: PortSanPolicy<PortInnerT> + GuiSanInfo<PortInnerT>,
@@ -191,7 +189,7 @@ where
     NumInterval<<PortInnerT as WithNumericValue>::ValueT>:
         DrawEgui<'s, In = GuiInInterval<'s, <PortInnerT as WithNumericValue>::ValueT>, Out = bool>,
     BaseNumT: From<<PortInnerT as WithNumericValue>::ValueT>,
-    <PortInnerT as WithNumericValue>::ValueT: From<BaseNumT>,
+    <PortInnerT as WithNumericValue>::ValueT: From<BaseNumT> + eframe::emath::Numeric,
 {
     type In = GuiInValue<'s>;
     type Out = Option<GuiCmd>;
