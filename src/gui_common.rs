@@ -25,6 +25,7 @@ use egui::{
 use enumflags2::BitFlags;
 use regex::Regex;
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::{any::Any, path::PathBuf};
 use traversable::Traversable;
 
@@ -338,9 +339,9 @@ pub(crate) fn bool_to_simple_change_gui_cmd(changed: bool) -> Option<GuiCmd> {
 pub(crate) trait DrawEgui<'s> {
     type In;
     type Out;
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out;
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out;
     #[allow(unused)]
-    fn egui_immutable(&self, gui_in: Self::In, ui: &mut egui::Ui) {}
+    fn draw_ref(&self, gui_in: Self::In, ui: &mut egui::Ui) {}
 }
 
 pub(crate) fn get_item_name_with_random_suffix(prefix: &str, count: usize) -> String {
@@ -399,9 +400,7 @@ pub(crate) fn clear_clipping_indicators_cache(ui: &mut egui::Ui) {
     })
 }
 
-unsafe impl Sync for DynValueRefs {}
-
-fn get_or_create_dynamic_targets_cache(cache: &mut IdTypeMap) -> &mut HashMap<egui::Id, Vec<DynValueRefs>> {
+fn get_or_create_dynamic_targets_cache(cache: &mut IdTypeMap) -> &mut HashMap<egui::Id, Arc<Mutex<Vec<DynValueRefs>>>> {
     cache.get_temp_mut_or_insert_with(egui::Id::unique("DYNAMIC TARGETS CACHE"), Default::default)
 }
 
@@ -411,36 +410,36 @@ pub(crate) fn clear_dynamic_targets_cache(ui: &mut egui::Ui) {
     })
 }
 
-pub(crate) fn collect_and_cache_dyn_srcs(ui: &mut egui::Ui, obj: &impl Traversable) -> Vec<DynValueRefs> {
+pub(crate) fn collect_and_cache_dyn_srcs<'q>(ui: &egui::Ui, obj: &impl Traversable) -> Arc<Mutex<Vec<DynValueRefs>>> {
     ui.data_mut(|d| {
         get_or_create_dynamic_targets_cache(d)
             .entry(egui::Id::unique(obj as *const _).with("dynamic srcs"))
-            .or_insert(collect_dynamic_value_matchers(obj, |ctx| {
+            .or_insert(Arc::new(Mutex::new(collect_dynamic_value_matchers(obj, |ctx| {
                 ctx.contains(DynValFilter::Src)
-            }))
+            }))))
             .clone()
     })
 }
 
-pub(crate) fn collect_and_cache_dyn_dsts(ui: &mut egui::Ui, obj: &impl Traversable) -> Vec<DynValueRefs> {
+pub(crate) fn collect_and_cache_dyn_dsts<'q>(ui: &egui::Ui, obj: &impl Traversable) -> Arc<Mutex<Vec<DynValueRefs>>> {
     ui.data_mut(|d| {
         get_or_create_dynamic_targets_cache(d)
             .entry(egui::Id::unique(obj as *const _).with("dynamic dsts"))
-            .or_insert(collect_dynamic_value_matchers(obj, |ctx| {
+            .or_insert(Arc::new(Mutex::new(collect_dynamic_value_matchers(obj, |ctx| {
                 ctx.contains(DynValFilter::Dst)
-            }))
+            }))))
             .clone()
     })
 }
 
-pub(crate) fn draw_dyn_value_refs_list(ui: &mut egui::Ui, refs: &mut [DynValueRefs], msg: &str) {
+pub(crate) fn draw_dyn_value_refs_list(ui: &mut egui::Ui, refs: &[DynValueRefs], msg: &str) {
     if !refs.is_empty() {
         ui.vertical(|ui| {
             ui.set_min_width(800.0);
             ui.collapsing(msg, |ui| {
                 ui.separator();
                 for r#ref in refs {
-                    r#ref.egui(
+                    r#ref.draw_ref(
                         GuiInValue::Display {
                             usage_context: ValueUsageContext::MappingDst,
                         },

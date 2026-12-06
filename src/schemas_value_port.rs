@@ -1156,7 +1156,7 @@ macro_rules! make_input_port_inner_nutype {
             type In = $crate::gui_value::GuiInValue<'s>;
             type Out = Option<$crate::gui_common::GuiCmd>;
 
-            fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+            fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
                 $crate::gui_value::draw_egui_for_a_value(self, gui_in, ui)
             }
         }

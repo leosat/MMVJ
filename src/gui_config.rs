@@ -13,7 +13,7 @@ impl DrawEgui<'_> for Config {
     type In = GuiInCfg;
     type Out = ();
 
-    fn egui(&mut self, state: Self::In, _ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, state: Self::In, _ui: &mut egui::Ui) -> Self::Out {
         match state {
             GuiInCfg::YAMLDump => todo!(),
         }

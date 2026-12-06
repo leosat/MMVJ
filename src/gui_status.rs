@@ -19,7 +19,7 @@ impl<'s> DrawEgui<'s> for Status {
     type In = ();
     type Out = ();
 
-    fn egui(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         egui::Frame::default()
             .corner_radius(5.0)
             .inner_margin(3.0)
@@ -75,7 +75,7 @@ pub(crate) fn draw_status_hay<
     if !obj.status_hay_accessor().is_empty() {
         obj.clear_expired_status();
         for status in obj.status_hay_accessor().iter_mut() {
-            status.egui((), ui);
+            status.draw_mut((), ui);
         }
     }
 }

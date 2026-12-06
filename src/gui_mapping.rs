@@ -59,7 +59,7 @@ impl<'s> DrawEgui<'s> for Mapping {
     type In = (usize, GuiInCommon<'s>);
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let _mapping_idx = gui_in.0;
         let gui_in_common = gui_in.1;
         let gui_style = gui_in.1.style;
@@ -89,7 +89,7 @@ impl<'s> DrawEgui<'s> for Mapping {
                     ui.collapsing("Autorun", |ui| {
                         ui.horizontal(|ui| {
                             if self.autorun
-                                .egui("Run on base tick (including when no user input)", ui).is_some() {
+                                .draw_mut("Run on base tick (including when no user input)", ui).is_some() {
                                 *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouterBaseTickOnly));
                             }
                             ui.separator();
@@ -118,7 +118,7 @@ impl<'s> DrawEgui<'s> for Mapping {
                 ui.separator();
                 // ----------------------------------
                 ui.horizontal(|ui| {
-                    self.src.egui(GuiInValue::Edit(GuiInValueEditParams {
+                    self.src.draw_mut(GuiInValue::Edit(GuiInValueEditParams {
                         allow_interval_edit: true,
                         slider_log_scale: false,
                         name: "Choose main mapping source",
@@ -126,14 +126,14 @@ impl<'s> DrawEgui<'s> for Mapping {
                         gui_common_ctx: &gui_in_common,
                     }), ui).inspect(|out| *gui_out_mut = Some(out.clone()));
                 });
-                let mut srcs = collect_and_cache_dyn_srcs(ui, &self.transformation);
-                if !srcs.is_empty() {
+                if let Ok(srcs) = collect_and_cache_dyn_srcs(ui, &self.transformation).try_lock()
+                    && !srcs.is_empty() {
                     ui.separator();
-                    draw_dyn_value_refs_list(ui, &mut srcs, "in-pipeline dynamic sources");
+                    draw_dyn_value_refs_list(ui, srcs.as_slice(), "in-pipeline dynamic sources");
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
-                    self.dst.egui(GuiInValue::Edit(GuiInValueEditParams {
+                    self.dst.draw_mut(GuiInValue::Edit(GuiInValueEditParams {
                         allow_interval_edit: true,
                         slider_log_scale: false,
                         name: "Choose main mapping destination",
@@ -141,17 +141,17 @@ impl<'s> DrawEgui<'s> for Mapping {
                         gui_common_ctx: &gui_in_common,
                     }), ui).inspect(|out| *gui_out_mut = Some(out.clone()));
                 });
-                let mut dsts = collect_and_cache_dyn_dsts(ui, &self.transformation);
-                if !dsts.is_empty() {
+                let dsts = collect_and_cache_dyn_dsts(ui, &self.transformation);
+                if let Ok(dsts) = dsts.try_lock() && !dsts.is_empty() {
                     ui.separator();
-                    draw_dyn_value_refs_list(ui, &mut dsts, "in-pipeline dynamic destinations");
+                    draw_dyn_value_refs_list(ui, &dsts, "in-pipeline dynamic destinations");
                 }
                 ui.separator();
                 ui.collapsing(
                     gui_style.tfm_big_title_decorate(egui::RichText::new("Transformation")),
                     |ui| {
                         self.transformation
-                            .egui(gui_in_common, ui)
+                            .draw_mut(gui_in_common, ui)
                             .inspect(|out| *gui_out_mut = Some(out.clone()))
                     },
                 );
@@ -251,7 +251,7 @@ impl crate::gui_main::GuiMain {
                                             .scroll_source(ScrollSource::ALL)
                                             .show(ui, |ui| {
                                                 mapping
-                                                    .egui(
+                                                    .draw_mut(
                                                         (
                                                             self.gui_tab_mappings_current_opened_mapping_idx,
                                                             GuiInCommon {
@@ -340,7 +340,7 @@ impl crate::gui_main::GuiMain {
                 ui.group(|ui| {
                     ui.push_id("mapping editor", |ui| {
                         mapping
-                            .egui(
+                            .draw_mut(
                                 (
                                     self.gui_tab_mappings_current_opened_mapping_idx,
                                     GuiInCommon {
@@ -474,7 +474,7 @@ impl<'s> DrawEgui<'s> for MappingTriggerPredicate {
     type In = GuiInValue<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, mut gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, mut gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
 
         match gui_in {
@@ -534,7 +534,7 @@ impl<'s> DrawEgui<'s> for MappingTriggerPredicate {
                             if let Self::Conditionally___(custom_predicate_port) = self {
                                 ui.vertical(|ui| {
                                     gui_in.set_value_choice_ctx(Some(ValueUsageContext::TfmStepAuxSrc));
-                                    if let Some(out) = custom_predicate_port.egui(*params.gui_common_ctx, ui) {
+                                    if let Some(out) = custom_predicate_port.draw_mut(*params.gui_common_ctx, ui) {
                                         gui_out = Some(out);
                                     }
                                 });

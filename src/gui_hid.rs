@@ -19,7 +19,7 @@ use strum::IntoEnumIterator;
 impl<'s> DrawEgui<'s> for HIDDeviceForceFeedbackCfg {
     type In = &'s [MappedCtls];
     type Out = bool;
-    fn egui(&mut self, available_abs_ctls: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, available_abs_ctls: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
 
         ui.separator();
@@ -177,7 +177,7 @@ impl<'s> DrawEgui<'s> for HIDDeviceForceFeedbackCfg {
 impl<'s> DrawEgui<'s> for HidDeviceCfg {
     type In = (&'s [AvailableHIDDeviceInfo], GuiInDeviceCfg<'s>);
     type Out = Option<GuiCmd>;
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let available_devices = gui_in.0;
         match gui_in.1 {
             GuiInDeviceCfg::Edit { device_key } => {
@@ -273,7 +273,7 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                     if let Some(ff) = self.virtual_device_force_feedback_info_mut() {
                         ui.separator();
                         ui.collapsing("Force feedback", |ui| {
-                            changed |= ff.egui(&available_abs_ctls, ui);
+                            changed |= ff.draw_mut(&available_abs_ctls, ui);
                         });
                     } else {
                         ui.separator();
@@ -317,11 +317,11 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
 
                     changed |= self
                         .matcher_filter_mut()
-                        .is_some_and(|filter| filter.egui(available_devices, ui));
+                        .is_some_and(|filter| filter.draw_mut(available_devices, ui));
                     ui.separator();
                     ui.horizontal(|ui| {
                         ui.collapsing("Grab sub-filter", |ui| {
-                            changed |= self.matcher_grab_mut().is_some_and(|mut v| v.egui(available_devices, ui));
+                            changed |= self.matcher_grab_mut().is_some_and(|mut v| v.draw_mut(available_devices, ui));
                         }).header_response.on_hover_text(
                             "Grabbing will take matched devices and make them unavailable to other applications. \
                             Beware that changing this setting may disable your interaction with desktop until the program is terminated\
@@ -383,7 +383,7 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                         .body(|ui| {
                             ui.group(|ui| {
                                 ui.separator();
-                                if c.egui((), ui) {
+                                if c.draw_mut((), ui) {
                                     update_classification = true;
                                     gui_out = Some(GuiCmd::ControlMatcherChange(GuiCmdControlMatcherChange {
                                         new_cm: ControlMatchers::Hid(c.clone()),
@@ -436,7 +436,7 @@ impl<'s> DrawEgui<'s> for HidGrabbing {
     type In = &'s [AvailableHIDDeviceInfo];
     type Out = bool;
 
-    fn egui(&mut self, available_devices: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, available_devices: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
         ui.horizontal(|ui| {
             for grab_mode in HidGrabbing::iter() {
@@ -459,7 +459,7 @@ impl<'s> DrawEgui<'s> for HidGrabbing {
         match self {
             HidGrabbing::All => {}
             HidGrabbing::Subset(hid_matching_filter) => {
-                changed |= hid_matching_filter.egui(available_devices, ui);
+                changed |= hid_matching_filter.draw_mut(available_devices, ui);
             }
         }
 
@@ -471,7 +471,7 @@ impl<'s> DrawEgui<'s> for &mut Option<HidGrabbing> {
     type In = &'s [AvailableHIDDeviceInfo];
     type Out = bool;
 
-    fn egui(&mut self, available_devices: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, available_devices: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
         let mut canceled = false;
         if let Some(grab) = self {
@@ -486,7 +486,7 @@ impl<'s> DrawEgui<'s> for &mut Option<HidGrabbing> {
                     changed = true;
                 }
                 ui.separator();
-                changed |= grab.egui(available_devices, ui);
+                changed |= grab.draw_mut(available_devices, ui);
             });
             if disable {
                 **self = None;
@@ -512,7 +512,7 @@ impl<'s> DrawEgui<'s> for &mut Option<HidGrabbing> {
                         d.get_temp_mut_or_insert_with(grab_setup_id, HidGrabbing::default)
                             .clone()
                     });
-                    if setup.egui(available_devices, ui) {
+                    if setup.draw_mut(available_devices, ui) {
                         ui.data_mut(|d| d.insert_temp(grab_setup_id, setup.clone()));
                     }
                     ui.separator();
@@ -551,7 +551,7 @@ impl<'s> DrawEgui<'s> for HidMatchingFilter {
     type In = &'s [AvailableHIDDeviceInfo];
     type Out = bool;
 
-    fn egui(&mut self, _available_devices: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _available_devices: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
         ui.vertical(|ui| {
             for (label, entry_icon, entries) in [
@@ -579,7 +579,7 @@ impl<'s> DrawEgui<'s> for HidMatchingFilter {
                         ui.horizontal(|ui| {
                             ui.label(entry_icon);
                             ui.separator();
-                            let mut ret = f.egui((), ui);
+                            let mut ret = f.draw_mut((), ui);
                             if ui.button(egui_phosphor::regular::TRASH_SIMPLE).clicked() {
                                 entry_to_remove = Some(idx);
                                 ret = true;
@@ -606,7 +606,7 @@ impl<'s> DrawEgui<'s> for HidMatchingFilterEntryKinds {
     type In = ();
     type Out = bool;
 
-    fn egui(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
 
         ui.horizontal(|ui| match self {
@@ -631,7 +631,7 @@ impl<'s> DrawEgui<'s> for HidMatchingFilterEntry {
     type In = ();
     type Out = bool;
 
-    fn egui(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
         ui.horizontal(|ui| {
             // TODO????
@@ -650,7 +650,7 @@ impl<'s> DrawEgui<'s> for HidMatchingFilterEntry {
             //     )
             //     .changed();
             // ui.separator();
-            changed |= self.inner.egui((), ui);
+            changed |= self.inner.draw_mut((), ui);
         });
         changed
     }
@@ -659,7 +659,7 @@ impl<'s> DrawEgui<'s> for HidMatchingFilterEntry {
 impl<'s> DrawEgui<'s> for HidControlMatcherCfg {
     type In = ();
     type Out = bool;
-    fn egui(&mut self, _state: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _state: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
 
         ui.horizontal(|ui| {
@@ -670,7 +670,7 @@ impl<'s> DrawEgui<'s> for HidControlMatcherCfg {
         if !self.r#type.is_button() {
             ui.separator();
             ui.horizontal(|ui| {
-                changed |= self.range.egui(
+                changed |= self.range.draw_mut(
                     GuiInInterval::Edit {
                         max_range: HID_AXIS_MAX_INTERVAL_INT.make_range_inclusive(),
                         from_label: "From: ",
@@ -710,11 +710,11 @@ impl<'s> DrawEgui<'s> for HidControlMatcherCfg {
 impl<'s> DrawEgui<'s> for AvailableHIDDeviceInfo {
     type In = ();
     type Out = ();
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
-        self.egui_immutable(gui_in, ui);
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+        self.draw_ref(gui_in, ui);
     }
 
-    fn egui_immutable(&self, _gui_in: Self::In, ui: &mut egui::Ui) {
+    fn draw_ref(&self, _gui_in: Self::In, ui: &mut egui::Ui) {
         ui.separator();
         ui.label(format!("Device name: {}", self.name));
         ui.separator();

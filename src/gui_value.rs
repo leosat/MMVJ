@@ -76,7 +76,11 @@ impl<'s> DrawEgui<'s> for DynValueRefs {
     type In = GuiInValue<'s>;
     type Out = bool;
 
-    fn egui(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _gui_in: Self::In, _ui: &mut egui::Ui) -> Self::Out {
+        false
+    }
+
+    fn draw_ref(&self, _gui_in: Self::In, ui: &mut egui::Ui) {
         match self {
             DynValueRefs::DeviceControlMatcher(d) => {
                 ui.label(
@@ -92,7 +96,6 @@ impl<'s> DrawEgui<'s> for DynValueRefs {
                     .monospace()
                     .strong(),
                 );
-                false
             }
             DynValueRefs::Variable(v) => {
                 ui.label(
@@ -107,7 +110,6 @@ impl<'s> DrawEgui<'s> for DynValueRefs {
                     .monospace()
                     .strong(),
                 );
-                false
             }
         }
     }
@@ -134,7 +136,7 @@ where
     type In = GuiInInterval<'s, T>;
     type Out = bool;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
         match gui_in {
             GuiInInterval::Edit {
@@ -194,7 +196,7 @@ where
     type In = GuiInValue<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let gui_out = draw_egui_for_port::<SanPolicyT, Self>(self, gui_in, ui);
         if gui_out.is_some() {
             self.sanitize_inplace(());
@@ -285,7 +287,7 @@ where
             gui_in.set_value_choice_ctx(None);
 
             if port.port_inner_ref().value_is_static() {
-                *gui_out_mut = ui.horizontal(|ui| port.port_inner_mut().egui(gui_in, ui)).inner;
+                *gui_out_mut = ui.horizontal(|ui| port.port_inner_mut().draw_mut(gui_in, ui)).inner;
 
                 let default_interval = port.port_get_default_interval_from_inner().cast().unwrap();
                 if default_interval != port.port_inner_ref().get_interval()
@@ -301,14 +303,14 @@ where
                 // --------------------------
                 if port.get_device_control_matcher_ref().is_some() // TODO: variables are not yet driving mappings.
                     && let Some(mapping_trigger) = port.port_inner_mut().triggers_mapping_pred_mut()
-                    && let Some(out) = mapping_trigger.egui(gui_in, ui)
+                    && let Some(out) = mapping_trigger.draw_mut(gui_in, ui)
                 {
                     *gui_out_mut = Some(out);
                 }
 
                 let mut value_port_editor = |ui: &mut egui::Ui, port: &mut PortT| {
                     ui.separator();
-                    ui.horizontal(|ui| port.port_inner_mut().egui(gui_in, ui))
+                    ui.horizontal(|ui| port.port_inner_mut().draw_mut(gui_in, ui))
                         .inner
                         .inspect(|out| *gui_out_mut = Some(out.clone()));
 
@@ -318,7 +320,7 @@ where
                         if let Some(tfm) = port.port_transformation_mut() {
                             let mut remove_tfm = false;
                             ui.collapsing("Transformation", |ui| {
-                                tfm.egui(*params.gui_common_ctx, ui)
+                                tfm.draw_mut(*params.gui_common_ctx, ui)
                                     .inspect(|out| *gui_out_mut = Some(out.clone()));
                                 ui.separator();
                                 if ui.button("remove transformation").clicked() {
@@ -343,7 +345,7 @@ where
                             if port.port_user_defined_remapping_allowed() {
                                 ui.label("remap: ");
 
-                                if remap_to.egui(
+                                if remap_to.draw_mut(
                                     GuiInInterval::Edit {
                                         max_range: <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT::MIN
                                             ..=<<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT::MAX,
@@ -452,9 +454,9 @@ where
                     });
 
                     ui.separator();
-                    port.port_get_relativity().egui(GuiInKinds::Display, ui);
+                    port.port_get_relativity().draw_mut(GuiInKinds::Display, ui);
                     ui.separator();
-                    port.port_get_interval().egui(GuiInInterval::Display, ui);
+                    port.port_get_interval().draw_mut(GuiInInterval::Display, ui);
 
                     draw_button_to_window(
                         "Editing value port parameters",
@@ -540,13 +542,13 @@ where
 
             // --
             ui.separator();
-            this.get_relativity().egui(GuiInKinds::Display, ui);
+            this.get_relativity().draw_mut(GuiInKinds::Display, ui);
             ui.separator();
 
             if params.allow_interval_edit && this.value_is_static() {
                 ui.label("[");
                 let mut interval = this.get_interval();
-                if interval.egui(
+                if interval.draw_mut(
                     GuiInInterval::Edit {
                         max_range: HID_AXIS_MAX_INTERVAL_INT.cast::<_>().unwrap().make_range_inclusive(),
                         from_label: "",
@@ -590,7 +592,7 @@ impl<'s> DrawEgui<'s> for ValueDsts {
     type In = GuiInValue<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         draw_egui_for_a_value(self, gui_in, ui)
     }
 }
@@ -600,7 +602,7 @@ impl<'s> DrawEgui<'s> for ValueSrcs {
     type In = GuiInValue<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         draw_egui_for_a_value(self, gui_in, ui)
     }
 }
@@ -610,7 +612,7 @@ impl<'s> DrawEgui<'s> for ValueXrcs {
     type In = GuiInValue<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         draw_egui_for_a_value(self, gui_in, ui)
     }
 }
@@ -620,7 +622,7 @@ impl<'s> DrawEgui<'s> for Relativity {
     type In = GuiInKinds;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
         match gui_in {
             GuiInKinds::Edit => {
@@ -639,15 +641,15 @@ impl<'s> DrawEgui<'s> for VariableCfg {
     type In = GuiInKinds;
     type Out = bool; // Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
         match gui_in {
             GuiInKinds::Edit => {
                 ui.separator();
-                self.get_relativity().egui(GuiInKinds::Display, ui);
+                self.get_relativity().draw_mut(GuiInKinds::Display, ui);
                 ui.separator();
                 ui.label("Range: ");
-                changed |= self.interval_mut().egui(
+                changed |= self.interval_mut().draw_mut(
                     GuiInInterval::Edit {
                         max_range: HID_AXIS_MAX_INTERVAL_INT.cast::<_>().unwrap().make_range_inclusive(),
                         from_label: "From: ",
@@ -667,9 +669,9 @@ impl<'s> DrawEgui<'s> for VariableCfg {
             }
             GuiInKinds::Display => {
                 ui.horizontal(|ui| {
-                    self.get_interval().egui(GuiInInterval::Display, ui);
+                    self.get_interval().draw_mut(GuiInInterval::Display, ui);
                     ui.separator();
-                    self.get_relativity().egui(GuiInKinds::Display, ui);
+                    self.get_relativity().draw_mut(GuiInKinds::Display, ui);
                     ui.separator();
                     let mut value = self.get_numeric_value();
                     match self.value {

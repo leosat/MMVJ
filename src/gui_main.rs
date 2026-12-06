@@ -330,7 +330,7 @@ impl eframe::App for GuiMain {
                             if ui.ctx().input(|i| i.viewport().close_requested()) {
                                 self.show_monitors = false;
                             }
-                            m.egui((), ui);
+                            m.draw_mut((), ui);
                             // self.axis_monitors.ui(ui, frame);
                         },
                     ),
@@ -583,7 +583,7 @@ impl eframe::App for GuiMain {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.separator();
-                    if self.cfg.global.mode.egui((), ui) {
+                    if self.cfg.global.mode.draw_mut((), ui) {
                         self.submit_post_draw_cmd(GuiCmd::BaseTickRateChange);
                     }
                 });
@@ -791,7 +791,7 @@ impl<'s> DrawEgui<'s> for MapperMode {
     type In = ();
     type Out = bool;
 
-    fn egui(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
         ui.label("Current mode: ".to_string())
             .on_hover_text(mapper_mode_to_desc((&*self).into()));
@@ -1299,7 +1299,7 @@ impl GuiMain {
             for (ad_idx, ad) in self.avail_dev_info_cache.midi(&self.midi_mgr).iter().enumerate() {
                 ui.separator();
                 ui.collapsing(format!("({}) {}", ad_idx, ad.name), |ui| {
-                    ad.egui_immutable((), ui);
+                    ad.draw_ref((), ui);
                 });
             }
         });
@@ -1341,7 +1341,7 @@ impl GuiMain {
             ui.collapsing(label_matched, |ui| {
                 mads.iter_mut().enumerate().for_each(|(ad_idx, ad)| {
                     ui.collapsing(format!("({}) {}", ad_idx, ad.get_name().to_owned()), |ui| {
-                        ad.egui_immutable((), ui);
+                        ad.draw_ref((), ui);
                     });
                 });
             });
@@ -1359,7 +1359,7 @@ impl GuiMain {
             for (ad_idx, ad) in self.avail_dev_info_cache.hid(&self.hid_mgr).iter().enumerate() {
                 ui.separator();
                 ui.collapsing(format!("({}) {}", ad_idx, ad.name), |ui| {
-                    ad.egui_immutable((), ui);
+                    ad.draw_ref((), ui);
                 });
             }
         });
@@ -1472,7 +1472,7 @@ impl GuiMain {
                     .body(|ui| {
                         let device = devices.get_mut(&cfg_key).unwrap();
                         if let Some(out) =
-                            device.egui((available_devices, GuiInDeviceCfg::Edit { device_key: &cfg_key }), ui)
+                            device.draw_mut((available_devices, GuiInDeviceCfg::Edit { device_key: &cfg_key }), ui)
                         {
                             device.update_classification(); // TODO?: move to sanitize?
                             gui_out_mut.replace(out);
@@ -1544,7 +1544,7 @@ impl GuiMain {
                     }
 
                     ui.text_edit_singleline(&mut data.edited_key);
-                    data.edited_definition.egui(GuiInKinds::Edit, ui);
+                    data.edited_definition.draw_mut(GuiInKinds::Edit, ui);
                 } else {
                     if ui
                         .button(egui_phosphor::bold::PENCIL.to_string())
@@ -1562,7 +1562,7 @@ impl GuiMain {
                     ui.separator();
                     ui.label(egui::RichText::new(v.0).strong().monospace());
                     ui.separator();
-                    if v.1.egui(GuiInKinds::Display, ui) {
+                    if v.1.draw_mut(GuiInKinds::Display, ui) {
                         variable_edit_to_submit = Some(GuiCmdVariableChange {
                             old_key: v.0.into(),
                             new_key: v.0.into(),

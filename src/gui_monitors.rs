@@ -12,7 +12,7 @@ impl<'s> DrawEgui<'s> for UiAxisMonitorCfg {
     type In = ();
     type Out = ();
 
-    fn egui(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         // if self.cancellation_token.is_cancelled() {
         //     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         //     return;

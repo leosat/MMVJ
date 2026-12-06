@@ -15,7 +15,7 @@ use strum::IntoEnumIterator;
 impl<'s> DrawEgui<'s> for MappedCtlsMidi {
     type In = ();
     type Out = bool;
-    fn egui(&mut self, _: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _: Self::In, ui: &mut egui::Ui) -> Self::Out {
         ui.label(format!("MIDI control type: {:#?}", self));
         false
     }
@@ -24,7 +24,7 @@ impl<'s> DrawEgui<'s> for MappedCtlsMidi {
 impl<'s> DrawEgui<'s> for MidiMessageCfg {
     type In = ();
     type Out = bool;
-    fn egui(&mut self, _: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
 
         ui.horizontal(|ui| {
@@ -145,7 +145,7 @@ impl<'s> DrawEgui<'s> for MidiMessageCfg {
 impl<'s> DrawEgui<'s> for MidiControlMatcherCfg {
     type In = ();
     type Out = bool;
-    fn egui(&mut self, _state: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _state: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
 
         ui.horizontal(|ui| {
@@ -177,14 +177,14 @@ impl<'s> DrawEgui<'s> for MidiControlMatcherCfg {
 
         ui.collapsing("MIDI Message", |ui| {
             ui.group(|ui| {
-                changed |= self.midi_message.egui((), ui);
+                changed |= self.midi_message.draw_mut((), ui);
             });
         });
         ui.separator();
 
         if !MappedCtls::from(self.midi_message.r#type).is_button() {
             ui.horizontal(|ui| {
-                changed |= self.range.egui(
+                changed |= self.range.draw_mut(
                     GuiInInterval::Edit {
                         max_range: if self.midi_message.r#type == MappedCtlsMidi::PitchWheel {
                             MIDIv1_PITCH_WHEEL_INTERVAL.make_range_inclusive()
@@ -210,7 +210,7 @@ impl<'s> DrawEgui<'s> for MidiControlMatcherCfg {
 impl<'s> DrawEgui<'s> for MidiMatcherCfg {
     type In = (&'s [AvailableMidiDeviceInfo], GuiInDeviceCfg<'s>);
     type Out = Option<GuiCmd>;
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let available_devices = gui_in.0;
 
         match gui_in.1 {
@@ -257,7 +257,7 @@ impl<'s> DrawEgui<'s> for MidiMatcherCfg {
                         .body(|ui| {
                             ui.group(|ui| {
                                 ui.separator();
-                                if c.egui((), ui) {
+                                if c.draw_mut((), ui) {
                                     gui_out = Some(GuiCmd::ControlMatcherChange(GuiCmdControlMatcherChange {
                                         new_cm: ControlMatchers::Midi(c.clone()),
                                     }))
@@ -290,7 +290,7 @@ impl<'s> DrawEgui<'s> for MidiMatcherCfg {
 impl<'s> DrawEgui<'s> for AvailableMidiDeviceInfo {
     type In = ();
     type Out = ();
-    fn egui(&mut self, _: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _: Self::In, ui: &mut egui::Ui) -> Self::Out {
         ui.label(format!("Device name: {}, Port index: {}", self.name, self.port_index));
     }
 }

@@ -206,7 +206,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
     type In = GuiInCommon<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
         let gui_out_mut = &mut gui_out;
 
@@ -231,11 +231,10 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
                         self.get_in_interval(),
                     ));
 
-                    let mut dynamic_srcs = collect_and_cache_dyn_srcs(ui, self);
-                    if !dynamic_srcs.is_empty() {
+                    if let Ok(dynamic_srcs) = collect_and_cache_dyn_srcs(ui, self).try_lock() && !dynamic_srcs.is_empty() {
                         ui.label("(+...)").on_hover_ui(|ui|
                             draw_dyn_value_refs_list(ui,
-                                &mut dynamic_srcs,
+                                dynamic_srcs.as_slice(),
                                 "in-pipeline dynamic sources")
                         );
                     }
@@ -260,11 +259,10 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
                         self.get_out_interval(),
                     ));
 
-                    let mut dynamic_dsts = collect_and_cache_dyn_dsts(ui, self);
-                    if !dynamic_dsts.is_empty() {
+                    if let Ok(dynamic_dsts) = collect_and_cache_dyn_dsts(ui, self).try_lock() && !dynamic_dsts.is_empty() {
                         ui.label("(+...)").on_hover_ui(|ui|
                             draw_dyn_value_refs_list(ui,
-                                &mut dynamic_dsts,
+                                dynamic_dsts.as_slice(),
                                 "in-pipeline dynamic destinations")
                         );
                     }
@@ -274,7 +272,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
                         let mut changed = false;
                         ui.horizontal(|ui| {
                             ui.label("Input range:");
-                            changed |= in_meta.interval.egui(
+                            changed |= in_meta.interval.draw_mut(
                                 GuiInInterval::Edit {
                                     max_range: HID_AXIS_MAX_INTERVAL_INT.cast::<_>().unwrap().make_range_inclusive(),
                                     from_label: "",
@@ -287,7 +285,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
 
                             ui.separator();
                             ui.label("Input relativity:");
-                            changed |= in_meta.relativity.egui(GuiInKinds::Edit, ui).is_some();
+                            changed |= in_meta.relativity.draw_mut(GuiInKinds::Edit, ui).is_some();
                         });
 
                         if changed {
@@ -368,7 +366,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
             }
 
             ui.push_id(step.get_id(), |ui| {
-                step.egui((step_idx, *self.id, gui_in), ui)
+                step.draw_mut((step_idx, *self.id, gui_in), ui)
                     .inspect(|out| *gui_out_mut = gui_out_mut.clone().or(Some(out.clone())))
             });
         }
@@ -430,7 +428,7 @@ impl<'s> DrawEgui<'s> for TfmStepCfg {
     type In = (usize, usize, GuiInCommon<'s>);
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let step_idx = gui_in.0;
         let container_id = gui_in.1;
         let gui_style = gui_in.2.style;
@@ -530,26 +528,28 @@ impl<'s> DrawEgui<'s> for TfmStepCfg {
                                 );
 
                                 ui.label(srcs_txt);
-                                let mut dynamic_srcs = collect_and_cache_dyn_srcs(ui, self);
-                                if !dynamic_srcs.is_empty() {
+                                if let Ok(dynamic_srcs) = collect_and_cache_dyn_srcs(ui, self).try_lock()
+                                    && !dynamic_srcs.is_empty()
+                                {
                                     ui.label(gui_style.tfm_io_info_decorate("(+...)".into(), self.is_enabled()))
                                         .on_hover_ui(|ui| {
                                             draw_dyn_value_refs_list(
                                                 ui,
-                                                &mut dynamic_srcs,
+                                                dynamic_srcs.as_slice(),
                                                 "aux transform step dynamic sources",
                                             )
                                         });
                                 }
 
                                 ui.label(dst_txt);
-                                let mut dynamic_dsts = collect_and_cache_dyn_dsts(ui, self);
-                                if !dynamic_dsts.is_empty() {
+                                if let Ok(dynamic_dsts) = collect_and_cache_dyn_dsts(ui, self).try_lock()
+                                    && !dynamic_dsts.is_empty()
+                                {
                                     ui.label(gui_style.tfm_io_info_decorate("(+...)".into(), self.is_enabled()))
                                         .on_hover_ui(|ui| {
                                             draw_dyn_value_refs_list(
                                                 ui,
-                                                &mut dynamic_dsts,
+                                                dynamic_dsts.as_slice(),
                                                 "aux transform step dynamic destinations",
                                             )
                                         });
@@ -603,20 +603,20 @@ impl<'s> DrawEgui<'s> for TfmStepCfg {
                                     let in_interval = self.common_state_ref().get_in_interval();
                                     match self {
                                         Self::Sum(s) => {
-                                            s.egui((ArithOpType::Sum, gui_in.2.clone_and_push_hier(step_id)), ui)
+                                            s.draw_mut((ArithOpType::Sum, gui_in.2.clone_and_push_hier(step_id)), ui)
                                         }
                                         Self::Sub(s) => {
-                                            s.egui((ArithOpType::Sub, gui_in.2.clone_and_push_hier(step_id)), ui)
+                                            s.draw_mut((ArithOpType::Sub, gui_in.2.clone_and_push_hier(step_id)), ui)
                                         }
                                         Self::Mul(s) => {
-                                            s.egui((ArithOpType::Mul, gui_in.2.clone_and_push_hier(step_id)), ui)
+                                            s.draw_mut((ArithOpType::Mul, gui_in.2.clone_and_push_hier(step_id)), ui)
                                         }
                                         Self::Div(s) => {
-                                            s.egui((ArithOpType::Div, gui_in.2.clone_and_push_hier(step_id)), ui)
+                                            s.draw_mut((ArithOpType::Div, gui_in.2.clone_and_push_hier(step_id)), ui)
                                         }
-                                        Self::VelocityToDisplacement(s) => s.egui(gui_in.2, ui),
+                                        Self::VelocityToDisplacement(s) => s.draw_mut(gui_in.2, ui),
                                         #[cfg(feature = "scripting")]
-                                        Self::Script(s) => s.egui(
+                                        Self::Script(s) => s.draw_mut(
                                             (
                                                 step_id,
                                                 gui_in.2.clone_and_push_hier(step_id),
@@ -626,21 +626,23 @@ impl<'s> DrawEgui<'s> for TfmStepCfg {
                                             ui,
                                         ),
                                         Self::Nop(_) | Self::Invert(_) => None,
-                                        Self::Integrate(s) => s.egui(&gui_in.2, ui),
+                                        Self::Integrate(s) => s.draw_mut(&gui_in.2, ui),
                                         Self::Steering(s) => {
-                                            ui.push_id(state_id, |ui| s.egui(gui_in.2.clone_and_push_hier(step_id), ui))
-                                                .inner
+                                            ui.push_id(state_id, |ui| {
+                                                s.draw_mut(gui_in.2.clone_and_push_hier(step_id), ui)
+                                            })
+                                            .inner
                                         }
-                                        Self::Clamp(s) => s.egui(&gui_in.2, ui),
-                                        Self::RaiseFall(s) => s.egui((&gui_in.2, in_interval), ui),
-                                        Self::Ema(s) => s.egui(&gui_in.2, ui),
-                                        Self::Linear(s) => s.egui(in_interval, ui),
+                                        Self::Clamp(s) => s.draw_mut(&gui_in.2, ui),
+                                        Self::RaiseFall(s) => s.draw_mut((&gui_in.2, in_interval), ui),
+                                        Self::Ema(s) => s.draw_mut(&gui_in.2, ui),
+                                        Self::Linear(s) => s.draw_mut(in_interval, ui),
                                         Self::Smoothstep(_) => None,
-                                        Self::SCurve(s) => s.egui((), ui),
-                                        Self::Exp(s) => s.egui((), ui),
-                                        Self::SignedPower(s) => s.egui((), ui),
-                                        Self::OneEuro(s) => s.egui(&gui_in.2, ui), // Self::_HighPass(_) => None,
-                                                                                   // Self::_ForceFeedback(_) => None,
+                                        Self::SCurve(s) => s.draw_mut((), ui),
+                                        Self::Exp(s) => s.draw_mut((), ui),
+                                        Self::SignedPower(s) => s.draw_mut((), ui),
+                                        Self::OneEuro(s) => s.draw_mut(&gui_in.2, ui), // Self::_HighPass(_) => None,
+                                                                                       // Self::_ForceFeedback(_) => None,
                                     }
                                 },
                             )
@@ -666,7 +668,7 @@ impl<'s> DrawEgui<'s> for ClampCfg {
     type In = &'s GuiInCommon<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         if !gui_in.mode.is_reactive() && self.common_state_ref().is_out_relative() {
             ui.label(
                 egui::RichText::new("NOTICE: with relative input in non-reactive mode clamp will not clamp!")
@@ -707,7 +709,7 @@ impl<'s> DrawEgui<'s> for ClampCfg {
                 self.range.to = in_interval.to;
             }
 
-            changed |= self.range.egui(
+            changed |= self.range.draw_mut(
                 GuiInInterval::Edit {
                     max_range: HID_AXIS_MAX_INTERVAL_INT.cast::<_>().unwrap().make_range_inclusive(),
                     from_label: "",
@@ -736,7 +738,7 @@ impl<'s> DrawEgui<'s> for IntegrateCfg {
     type In = &'s GuiInCommon<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
         let gui_out_mut = &mut gui_out;
 
@@ -765,7 +767,7 @@ impl<'s> DrawEgui<'s> for IntegrateCfg {
             ui.label(egui_phosphor::bold::PLUS);
             ui.label("Accumulator(");
             self.accumulator
-                .egui(
+                .draw_mut(
                     GuiInValue::Edit(GuiInValueEditParams {
                         allow_interval_edit: false,
                         slider_log_scale: false,
@@ -782,7 +784,7 @@ impl<'s> DrawEgui<'s> for IntegrateCfg {
         ui.separator();
         ui.horizontal(|ui| {
             ui.label(").remap_to(");
-            if self.out_interval.egui(
+            if self.out_interval.draw_mut(
                 GuiInInterval::Edit {
                     max_range: MAX_SPAN_INTERVAL.make_range_inclusive(),
                     from_label: "",
@@ -807,7 +809,7 @@ impl<'s> DrawEgui<'s> for RaiseFallCfg {
     type In = (&'s GuiInCommon<'s>, NumInterval<BaseNumT>);
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let input_interval = gui_in.1;
         let rize_and_fall_rates_interval = 0.01..=input_interval.to() * 10.0; // TODO: make multiplier configurable.
         let mut changed_simple = false;
@@ -840,7 +842,7 @@ impl<'s> DrawEgui<'s> for RaiseFallCfg {
         ui.collapsing("Fall hold factor:", |ui| {
             ui.horizontal(|ui| {
                 self.fall_hold_factor
-                    .egui(
+                    .draw_mut(
                         GuiInValue::Edit(GuiInValueEditParams {
                             allow_interval_edit: false,
                             slider_log_scale: false,
@@ -866,12 +868,12 @@ impl<'s> DrawEgui<'s> for EmaCfg {
     type In = &'s GuiInCommon<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
         ui.horizontal(|ui| {
             let param_name = "Time constant";
             ui.label(param_name).on_hover_text(self.tau_doc_str());
-            gui_out = self.tau.egui(
+            gui_out = self.tau.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
                     allow_interval_edit: true,
                     slider_log_scale: true,
@@ -884,7 +886,7 @@ impl<'s> DrawEgui<'s> for EmaCfg {
         });
         if self.common_state_ref().is_in_relative() {
             ui.separator();
-            gui_out = gui_out.or(ui.horizontal(|ui| self.gating.egui(true, ui)).inner);
+            gui_out = gui_out.or(ui.horizontal(|ui| self.gating.draw_mut(true, ui)).inner);
         }
         gui_out
     }
@@ -894,7 +896,7 @@ impl<'s> DrawEgui<'s> for Option<FilterGatingModes> {
     type In = bool;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, is_relative: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, is_relative: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
         ui.label("Gating: ");
         if is_relative {
@@ -922,7 +924,7 @@ impl<'s> DrawEgui<'s> for LinearCfg {
     type In = NumInterval<BaseNumT>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, interval: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, interval: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = ui
             .add(
                 // TODO: intervals, validation!
@@ -947,7 +949,7 @@ impl<'s> DrawEgui<'s> for LinearCfg {
         ui.horizontal(|ui| {
             changed |= self
                 .center_symmetric
-                .egui("Apply symmetrically around center of the value interval", ui)
+                .draw_mut("Apply symmetrically around center of the value interval", ui)
                 .is_some();
         });
         bool_to_simple_change_gui_cmd(changed)
@@ -958,7 +960,7 @@ impl<'s> DrawEgui<'s> for SCurveCfg {
     type In = ();
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, _state: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _state: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = ui
             .add(
                 // TODO: intervals, validation!
@@ -971,7 +973,7 @@ impl<'s> DrawEgui<'s> for SCurveCfg {
         ui.horizontal(|ui| {
             changed |= self
                 .center_symmetric
-                .egui("Apply symmetrically around center of the value interval", ui)
+                .draw_mut("Apply symmetrically around center of the value interval", ui)
                 .is_some();
         });
         bool_to_simple_change_gui_cmd(changed)
@@ -982,7 +984,7 @@ impl<'s> DrawEgui<'s> for NormExpCfg {
     type In = ();
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, _state: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _state: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed: bool = false;
         changed |= ui
             .add(
@@ -994,7 +996,7 @@ impl<'s> DrawEgui<'s> for NormExpCfg {
         ui.horizontal(|ui| {
             changed |= self
                 .center_symmetric
-                .egui("Apply symmetrically around center of the value interval", ui)
+                .draw_mut("Apply symmetrically around center of the value interval", ui)
                 .is_some();
         });
         if changed {
@@ -1009,7 +1011,7 @@ impl<'s> DrawEgui<'s> for SignedPowerCfg {
     type In = ();
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, _state: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, _state: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed: bool = false;
         changed |= ui
             .add(
@@ -1021,7 +1023,7 @@ impl<'s> DrawEgui<'s> for SignedPowerCfg {
         ui.horizontal(|ui| {
             changed |= self
                 .center_symmetric
-                .egui("Apply symmetrically around center of the value interval", ui)
+                .draw_mut("Apply symmetrically around center of the value interval", ui)
                 .is_some();
         });
         bool_to_simple_change_gui_cmd(changed)
@@ -1032,7 +1034,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
     type In = (ArithOpType, GuiInCommon<'s>);
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
         let step_id = self.common_state_ref().get_id();
         let mut source_to_remove = None;
@@ -1052,7 +1054,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
                         })
                         .size(16.0),
                     );
-                    src.egui(
+                    src.draw_mut(
                         GuiInValue::Edit(GuiInValueEditParams {
                             name: "Operand source",
                             choice_case: Some(ValueUsageContext::TfmStepAuxSrc),
@@ -1085,7 +1087,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
                 ui.label(").clamp(");
             }
 
-            if self.out_interval.egui(
+            if self.out_interval.draw_mut(
                 GuiInInterval::Edit {
                     max_range: MAX_SPAN_INTERVAL.make_range_inclusive(),
                     from_label: "",
@@ -1120,7 +1122,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
         ui.horizontal(|ui| {
             ui.label("Output relativity: ")
                 .on_hover_text("... either set manually or automatically relative if any operand is relative");
-            self.out_relativity.egui(GuiInKinds::Edit, ui).inspect(|out| {
+            self.out_relativity.draw_mut(GuiInKinds::Edit, ui).inspect(|out| {
                 gui_out = Some(out.clone());
             });
         });
@@ -1136,7 +1138,7 @@ impl<'s> DrawEgui<'s> for bool {
     type In = &'s str;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         bool_to_simple_change_gui_cmd(ui.checkbox(self, gui_in).changed())
     }
 }
@@ -1148,8 +1150,8 @@ where
     type In = InnerDrawEguiIn;
     type Out = <InnerT as DrawEgui<'s>>::Out;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
-        let mut gui_out = self.inner_mut().egui(gui_in, ui);
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+        let mut gui_out = self.inner_mut().draw_mut(gui_in, ui);
         if gui_out.is_some() {
             *self = self.clone().make_manual();
         }
@@ -1170,12 +1172,12 @@ impl<'s> DrawEgui<'s> for VelocityToDisplacementCfg {
     type In = GuiInCommon<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
         ui.separator();
         ui.horizontal(|ui| {
             ui.label("Scale by:");
-            gui_out = self.multiplier.egui(
+            gui_out = self.multiplier.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
                     name: "Scalar",
                     choice_case: Some(ValueUsageContext::TfmStepAuxSrc),
@@ -1189,7 +1191,7 @@ impl<'s> DrawEgui<'s> for VelocityToDisplacementCfg {
         ui.separator();
         ui.horizontal(|ui| {
             ui.label("Remap to output range:");
-            if self.out_interval.egui(
+            if self.out_interval.draw_mut(
                 GuiInInterval::Edit {
                     max_range: MAX_SPAN_INTERVAL.make_range_inclusive(),
                     from_label: "",
@@ -1210,14 +1212,14 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
     type In = &'s GuiInCommon<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
         let gui_out_mut = &mut gui_out;
         ui.horizontal(|ui| {
             let param_name = "Lowpass base cutoff";
             ui.label(param_name).on_hover_text(self.min_cutoff_hz_doc_str());
             ui.separator();
-            *gui_out_mut = self.min_cutoff_hz.egui(
+            *gui_out_mut = self.min_cutoff_hz.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
                     allow_interval_edit: true,
                     slider_log_scale: true,
@@ -1235,7 +1237,7 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
             ui.label(param_name).on_hover_text(self.beta_doc_str());
             ui.separator();
             self.beta
-                .egui(
+                .draw_mut(
                     GuiInValue::Edit(GuiInValueEditParams {
                         allow_interval_edit: true,
                         slider_log_scale: true,
@@ -1254,7 +1256,7 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
             ui.label(param_name).on_hover_text(self.d_cutoff_hz_doc_str());
             ui.separator();
             self.d_cutoff_hz
-                .egui(
+                .draw_mut(
                     GuiInValue::Edit(GuiInValueEditParams {
                         allow_interval_edit: true,
                         slider_log_scale: true,
@@ -1269,7 +1271,7 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
 
         if self.common_state_ref().is_in_relative() {
             ui.separator();
-            gui_out = gui_out.or(ui.horizontal(|ui| self.gating.egui(true, ui)).inner);
+            gui_out = gui_out.or(ui.horizontal(|ui| self.gating.draw_mut(true, ui)).inner);
         }
 
         gui_out
@@ -1280,7 +1282,7 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
     type In = GuiInCommon<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
         let gui_out_mut = &mut gui_out;
         let mut changed = false;
@@ -1315,7 +1317,7 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
         } else if let Some(ref mut custom_src) = self.custom_source {
             ui.horizontal(|ui| {
                 custom_src
-                    .egui(
+                    .draw_mut(
                         GuiInValue::Edit(GuiInValueEditParams {
                             allow_interval_edit: false,
                             slider_log_scale: false,
@@ -1351,7 +1353,7 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
         ui.horizontal(|ui| {
             ui.label("Gain");
             self.gain
-                .egui(
+                .draw_mut(
                     GuiInValue::Edit(GuiInValueEditParams {
                         allow_interval_edit: false,
                         slider_log_scale: false,
@@ -1372,7 +1374,7 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
         {
             let c = ui.collapsing("Transformation", |ui| {
                 self.transformation
-                    .egui(gui_in.clone().clone_and_push_hier(self.transformation.id), ui)
+                    .draw_mut(gui_in.clone().clone_and_push_hier(self.transformation.id), ui)
             });
             c.header_response.on_hover_text(self.transformation_doc_str());
             c.body_returned.unwrap_or_default()
@@ -1387,7 +1389,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
     type In = GuiInCommon<'s>;
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed_simple = false;
         let mut gui_out = None;
         let gui_out_mut = &mut gui_out;
@@ -1396,7 +1398,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
             let param_name = "Input gain";
             ui.label(param_name).on_hover_text(self.in_gain_doc_str());
             self.in_gain
-                .egui(
+                .draw_mut(
                     GuiInValue::Edit(GuiInValueEditParams {
                         allow_interval_edit: false,
                         slider_log_scale: false,
@@ -1415,7 +1417,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
         ui.collapsing("Accumulator", |ui| {
             ui.horizontal(|ui| {
                 self.accumulator
-                    .egui(
+                    .draw_mut(
                         GuiInValue::Edit(GuiInValueEditParams {
                             allow_interval_edit: false,
                             slider_log_scale: false,
@@ -1433,7 +1435,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
             ui.horizontal(|ui| {
                 ui.collapsing("Transformation", |ui| {
                     self.integrated_user_input_transform
-                        .egui(gui_in.clone_and_push_hier(self.integrated_user_input_transform.id), ui)
+                        .draw_mut(gui_in.clone_and_push_hier(self.integrated_user_input_transform.id), ui)
                         .inspect(|out| *gui_out_mut = Some(out.clone()))
                 })
                 .header_response
@@ -1448,7 +1450,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
             ui.separator();
             ui.horizontal(|ui| {
                 self.hold_factor
-                    .egui(
+                    .draw_mut(
                         GuiInValue::Edit(GuiInValueEditParams {
                             allow_interval_edit: false,
                             slider_log_scale: false,
@@ -1470,7 +1472,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
             ui.label("Auto-center halflife (0 == off)")
                 .on_hover_text(self.auto_center_halflife_doc_str());
             ui.horizontal(|ui| {
-                self.auto_center_halflife.egui(
+                self.auto_center_halflife.draw_mut(
                     GuiInValue::Edit(GuiInValueEditParams {
                         allow_interval_edit: true,
                         slider_log_scale: false,
@@ -1492,7 +1494,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
                 ui.label(param_name)
                     .on_hover_text(Self::auto_center_along_force_feedback_doc_str_static());
                 self.auto_center_along_force_feedback
-                    .egui(
+                    .draw_mut(
                         GuiInValue::Edit(GuiInValueEditParams {
                             allow_interval_edit: false,
                             slider_log_scale: false,
@@ -1509,7 +1511,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
         if let Some(ff) = &mut self.force_feedback {
             ui.separator();
             ui.collapsing("Force Feedback", |ui| {
-                ff.egui(gui_in, ui).inspect(|out| *gui_out_mut = Some(out.clone()));
+                ff.draw_mut(gui_in, ui).inspect(|out| *gui_out_mut = Some(out.clone()));
             })
             .header_response
             .on_hover_text(self.doc_str());
@@ -1589,7 +1591,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
     type In = (ObjId, GuiInCommon<'s>, &'s VariablesCfg, &'s DevicesCfgNew);
     type Out = Option<GuiCmd>;
 
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let tfm_step_id = gui_in.0;
         let mut changed_settings_general = false;
         let mut changed_settings_simple = false;
@@ -1748,7 +1750,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                                 ScriptAuxKind::Source => {
                                                     if let Some(src) = self.aux_srcs.get_mut(name) {
                                                         let window_title = format!("Choose script input {} ", name);
-                                                        src.egui(
+                                                        src.draw_mut(
                                                             GuiInValue::Edit(GuiInValueEditParams {
                                                                 name: &window_title,
                                                                 choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
@@ -1764,7 +1766,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                                 ScriptAuxKind::Destination => {
                                                     if let Some(dst) = self.aux_dsts.get_mut(name) {
                                                         let window_title = format!("Choose script output {} ", name);
-                                                        dst.egui(
+                                                        dst.draw_mut(
                                                             GuiInValue::Edit(GuiInValueEditParams {
                                                                 name: &window_title,
                                                                 choice_case: ValueUsageContext::TfmStepAuxDst.into(),
@@ -1781,7 +1783,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                                     if let Some(tfm) = self.aux_transformations.get_mut(name) {
                                                         ui.push_id(idx, |ui| {
                                                             ui.vertical(|ui| {
-                                                                tfm.egui(gui_in.1, ui)
+                                                                tfm.draw_mut(gui_in.1, ui)
                                                                     .inspect(|out| *gui_out_mut = Some(out.clone()));
                                                             });
                                                         });
@@ -1856,7 +1858,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                 if let Some(interval) = &mut self.output_interval {
                     use crate::hid_device::HID_AXIS_MAX_INTERVAL_INT;
 
-                    changed_settings_simple |= interval.egui(
+                    changed_settings_simple |= interval.draw_mut(
                         GuiInInterval::Edit {
                             max_range: HID_AXIS_MAX_INTERVAL_INT.cast::<_>().unwrap().make_range_inclusive(),
                             from_label: "",
@@ -1911,14 +1913,14 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
 impl<'s> DrawEgui<'s> for Vec<TfmSeqCfg> {
     type In = GuiInCommon<'s>;
     type Out = Option<GuiCmd>;
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
         for (tfm_idx, tfm_seq) in self.iter_mut().enumerate() {
             ui.separator();
             let ch = CollapsingHeader::new(format!("Aux transformation #{} ({:.80}...)", tfm_idx, *tfm_seq.desc))
                 .id_salt(tfm_idx);
             gui_out = gui_out.or(ch
-                .show(ui, |ui| ui.group(|ui| tfm_seq.egui(gui_in, ui)).inner)
+                .show(ui, |ui| ui.group(|ui| tfm_seq.draw_mut(gui_in, ui)).inner)
                 .body_returned
                 .unwrap_or_default());
             ui.separator();
@@ -1935,7 +1937,7 @@ impl<'s> DrawEgui<'s> for Vec<TfmSeqCfg> {
 impl<'s> DrawEgui<'s> for DescriptionCfg {
     type In = GuiInKinds;
     type Out = Option<GuiCmd>;
-    fn egui(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+    fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
         match gui_in {
             GuiInKinds::Edit => {
