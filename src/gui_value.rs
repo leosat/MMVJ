@@ -298,9 +298,6 @@ where
                 }
             } else {
                 // --------------------------
-                SanPolicyT::draw_san_info::<<PortT as ValuePortIface>::InnerT>(ui);
-
-                // --------------------------
                 if port.get_device_control_matcher_ref().is_some() // TODO: variables are not yet driving mappings.
                     && let Some(mapping_trigger) = port.port_inner_mut().triggers_mapping_pred_mut()
                     && let Some(out) = mapping_trigger.draw_mut(gui_in, ui)
@@ -339,9 +336,9 @@ where
                         }
                     }
 
-                    ui.separator();
                     ui.horizontal(|ui| {
                         if let Some(mut remap_to) = port.port_get_remap_interval() {
+                            ui.separator();
                             if port.port_user_defined_remapping_allowed() {
                                 ui.label("remap: ");
 
@@ -424,9 +421,23 @@ where
 
                 // --------------------------
                 if port.port_transformation_ref().is_none() && port.port_get_remap_interval().is_none() {
+                    SanPolicyT::draw_san_info::<<PortT as ValuePortIface>::InnerT>(ui);
                     value_port_editor(ui, port);
+                    ui.separator();
                     clipping_indicator(ui, port);
                 } else {
+                    draw_button_to_window(
+                        "Editing value port parameters",
+                        ui.scope_id().with(port.get_id()),
+                        egui::RichText::new(egui_phosphor::bold::GEAR_SIX).size(14.0),
+                        "Edit value port remapping and transformation parameters",
+                        "... editing ...",
+                        ui,
+                        |ui| value_port_editor(ui, port),
+                    );
+
+                    SanPolicyT::draw_san_info::<<PortT as ValuePortIface>::InnerT>(ui);
+
                     ui.separator();
 
                     ui.label(
@@ -457,16 +468,6 @@ where
                     port.port_get_relativity().draw_mut(GuiInKinds::Display, ui);
                     ui.separator();
                     port.port_get_interval().draw_mut(GuiInInterval::Display, ui);
-
-                    draw_button_to_window(
-                        "Editing value port parameters",
-                        ui.scope_id().with(port.get_id()),
-                        egui::RichText::new(egui_phosphor::bold::GEAR_SIX).size(14.0),
-                        "Edit value port remapping and transformation parameters",
-                        "... editing ...",
-                        ui,
-                        |ui| value_port_editor(ui, port),
-                    );
 
                     ui.separator();
                     clipping_indicator(ui, port);
