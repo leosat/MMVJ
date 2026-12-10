@@ -317,9 +317,9 @@ where
 
                 let mut value_port_editor = |ui: &mut egui::Ui, port: &mut PortT| {
                     ui.separator();
-                    ui.horizontal(|ui| port.port_inner_mut().draw_mut(gui_in, ui))
-                        .inner
-                        .inspect(|out| *gui_out_mut = Some(out.clone()));
+                    if let Some(out) = ui.horizontal(|ui| port.port_inner_mut().draw_mut(gui_in, ui)).inner {
+                        *gui_out_mut = Some(out);
+                    };
 
                     if port.port_is_transformable() {
                         ui.separator();
@@ -327,8 +327,9 @@ where
                         if let Some(tfm) = port.port_transformation_mut() {
                             let mut remove_tfm = false;
                             ui.collapsing("Transformation", |ui| {
-                                tfm.draw_mut(*params.gui_common_ctx, ui)
-                                    .inspect(|out| *gui_out_mut = Some(out.clone()));
+                                if let Some(out) = tfm.draw_mut(*params.gui_common_ctx, ui) {
+                                    *gui_out_mut = Some(out);
+                                }
                                 ui.separator();
                                 if ui.button("remove transformation").clicked() {
                                     remove_tfm = true;
@@ -820,7 +821,7 @@ pub(crate) fn draw_value_choice_iface_window(
 
         if allow_joysticks_or_gamepads || allow_special_ffb {
             ui.separator();
-            egui::CollapsingHeader::new("Joysticks or gamepads control matchers")
+            if let Some(out) = egui::CollapsingHeader::new("Joysticks or gamepads control matchers")
                 .show(ui, |ui| {
                     choose_hid(
                         ui,
@@ -830,12 +831,14 @@ pub(crate) fn draw_value_choice_iface_window(
                 })
                 .body_returned
                 .unwrap_or_default()
-                .inspect(|out| *gui_out_mut = Some(out.clone()));
+            {
+                *gui_out_mut = Some(out);
+            }
         }
 
         if allow_mice_or_kbd {
             ui.separator();
-            egui::CollapsingHeader::new("Mice or keyboard control matchers")
+            if let Some(out) = egui::CollapsingHeader::new("Mice or keyboard control matchers")
                 .show(ui, |ui| {
                     choose_hid(
                         ui,
@@ -845,7 +848,9 @@ pub(crate) fn draw_value_choice_iface_window(
                 })
                 .body_returned
                 .unwrap_or_default()
-                .inspect(|out| *gui_out_mut = Some(out.clone()));
+            {
+                gui_out_mut.replace(out);
+            };
         }
 
         #[cfg(feature = "midi")]

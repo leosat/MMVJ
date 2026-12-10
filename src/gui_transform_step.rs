@@ -366,8 +366,11 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
             }
 
             ui.push_id(step.get_id(), |ui| {
-                step.draw_mut((step_idx, *self.id, gui_in), ui)
-                    .inspect(|out| *gui_out_mut = gui_out_mut.clone().or(Some(out.clone())))
+                if let Some(out) = step.draw_mut((step_idx, *self.id, gui_in), ui)
+                    && gui_out_mut.is_none()
+                {
+                    gui_out_mut.replace(out);
+                }
             });
         }
 
@@ -766,18 +769,18 @@ impl<'s> DrawEgui<'s> for IntegrateCfg {
         ui.horizontal(|ui| {
             ui.label(egui_phosphor::bold::PLUS);
             ui.label("Accumulator(");
-            self.accumulator
-                .draw_mut(
-                    GuiInValue::Edit(GuiInValueEditParams {
-                        allow_interval_edit: false,
-                        slider_log_scale: false,
-                        name: "Accumulator",
-                        choice_case: ValueUsageContext::TfmStepAuxXrc.into(),
-                        gui_common_ctx: gui_in,
-                    }),
-                    ui,
-                )
-                .inspect(|out| *gui_out_mut = Some(out.clone()));
+            if let Some(out) = self.accumulator.draw_mut(
+                GuiInValue::Edit(GuiInValueEditParams {
+                    allow_interval_edit: false,
+                    slider_log_scale: false,
+                    name: "Accumulator",
+                    choice_case: ValueUsageContext::TfmStepAuxXrc.into(),
+                    gui_common_ctx: gui_in,
+                }),
+                ui,
+            ) {
+                gui_out_mut.replace(out);
+            };
             ui.label(")");
         });
 
@@ -841,18 +844,18 @@ impl<'s> DrawEgui<'s> for RaiseFallCfg {
         ui.separator();
         ui.collapsing("Fall hold factor:", |ui| {
             ui.horizontal(|ui| {
-                self.fall_hold_factor
-                    .draw_mut(
-                        GuiInValue::Edit(GuiInValueEditParams {
-                            allow_interval_edit: false,
-                            slider_log_scale: false,
-                            name: "Choose hold factor source",
-                            choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
-                            gui_common_ctx: gui_in.0,
-                        }),
-                        ui,
-                    )
-                    .inspect(|out| *gui_out_mut = Some(out.clone()));
+                if let Some(out) = self.fall_hold_factor.draw_mut(
+                    GuiInValue::Edit(GuiInValueEditParams {
+                        allow_interval_edit: false,
+                        slider_log_scale: false,
+                        name: "Choose hold factor source",
+                        choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
+                        gui_common_ctx: gui_in.0,
+                    }),
+                    ui,
+                ) {
+                    gui_out_mut.replace(out);
+                };
                 ui.separator();
                 changed_simple |= ui
                     .checkbox(&mut self.invert_fall_hold_factor, "Invert fall hold factor")
@@ -1054,7 +1057,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
                         })
                         .size(16.0),
                     );
-                    src.draw_mut(
+                    if let Some(out) = src.draw_mut(
                         GuiInValue::Edit(GuiInValueEditParams {
                             name: "Operand source",
                             choice_case: Some(ValueUsageContext::TfmStepAuxSrc),
@@ -1063,8 +1066,9 @@ impl<'s> DrawEgui<'s> for ArithCfg {
                             gui_common_ctx: &gui_in.1,
                         }),
                         ui,
-                    )
-                    .inspect(|out| gui_out = out.clone().into());
+                    ) {
+                        gui_out.replace(out);
+                    };
                     ui.separator();
                     if ui.button(egui_phosphor::bold::TRASH).clicked() {
                         source_to_remove = Some(src_idx);
@@ -1122,9 +1126,9 @@ impl<'s> DrawEgui<'s> for ArithCfg {
         ui.horizontal(|ui| {
             ui.label("Output relativity: ")
                 .on_hover_text("... either set manually or automatically relative if any operand is relative");
-            self.out_relativity.draw_mut(GuiInKinds::Edit, ui).inspect(|out| {
-                gui_out = Some(out.clone());
-            });
+            if let Some(out) = self.out_relativity.draw_mut(GuiInKinds::Edit, ui) {
+                gui_out.replace(out);
+            };
         });
 
         if gui_out.is_some() {
@@ -1235,18 +1239,18 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
             let param_name = "Beta (speed coefficient)";
             ui.label(param_name).on_hover_text(self.beta_doc_str());
             ui.separator();
-            self.beta
-                .draw_mut(
-                    GuiInValue::Edit(GuiInValueEditParams {
-                        allow_interval_edit: true,
-                        slider_log_scale: true,
-                        name: param_name,
-                        choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
-                        gui_common_ctx: gui_in,
-                    }),
-                    ui,
-                )
-                .inspect(|out| *gui_out_mut = Some(out.clone()));
+            if let Some(out) = self.beta.draw_mut(
+                GuiInValue::Edit(GuiInValueEditParams {
+                    allow_interval_edit: true,
+                    slider_log_scale: true,
+                    name: param_name,
+                    choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
+                    gui_common_ctx: gui_in,
+                }),
+                ui,
+            ) {
+                gui_out_mut.replace(out);
+            };
         });
         ui.separator();
 
@@ -1254,18 +1258,18 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
             let param_name = "Derivative cutoff";
             ui.label(param_name).on_hover_text(self.d_cutoff_hz_doc_str());
             ui.separator();
-            self.d_cutoff_hz
-                .draw_mut(
-                    GuiInValue::Edit(GuiInValueEditParams {
-                        allow_interval_edit: true,
-                        slider_log_scale: true,
-                        name: param_name,
-                        choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
-                        gui_common_ctx: gui_in,
-                    }),
-                    ui,
-                )
-                .inspect(|out| *gui_out_mut = Some(out.clone()));
+            if let Some(out) = self.d_cutoff_hz.draw_mut(
+                GuiInValue::Edit(GuiInValueEditParams {
+                    allow_interval_edit: true,
+                    slider_log_scale: true,
+                    name: param_name,
+                    choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
+                    gui_common_ctx: gui_in,
+                }),
+                ui,
+            ) {
+                gui_out_mut.replace(out);
+            };
         });
 
         if self.common_state_ref().is_in_relative() {
@@ -1315,18 +1319,18 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
             });
         } else if let Some(ref mut custom_src) = self.custom_source {
             ui.horizontal(|ui| {
-                custom_src
-                    .draw_mut(
-                        GuiInValue::Edit(GuiInValueEditParams {
-                            allow_interval_edit: false,
-                            slider_log_scale: false,
-                            name: "Custom force feedback source",
-                            choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
-                            gui_common_ctx: &gui_in,
-                        }),
-                        ui,
-                    )
-                    .inspect(|out| *gui_out_mut = Some(out.clone()));
+                if let Some(out) = custom_src.draw_mut(
+                    GuiInValue::Edit(GuiInValueEditParams {
+                        allow_interval_edit: false,
+                        slider_log_scale: false,
+                        name: "Custom force feedback source",
+                        choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
+                        gui_common_ctx: &gui_in,
+                    }),
+                    ui,
+                ) {
+                    gui_out_mut.replace(out);
+                };
             })
             .response
             .on_hover_text(self.custom_source_doc_str());
@@ -1351,34 +1355,37 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
         ui.separator();
         ui.horizontal(|ui| {
             ui.label("Gain");
-            self.gain
-                .draw_mut(
-                    GuiInValue::Edit(GuiInValueEditParams {
-                        allow_interval_edit: false,
-                        slider_log_scale: false,
-                        name: "FFB gain",
-                        choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
-                        gui_common_ctx: &gui_in,
-                    }),
-                    ui,
-                )
-                .inspect(|out| *gui_out_mut = Some(out.clone()))
+            if let Some(out) = self.gain.draw_mut(
+                GuiInValue::Edit(GuiInValueEditParams {
+                    allow_interval_edit: false,
+                    slider_log_scale: false,
+                    name: "FFB gain",
+                    choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
+                    gui_common_ctx: &gui_in,
+                }),
+                ui,
+            ) {
+                gui_out_mut.replace(out);
+            }
         })
         .response
         .on_hover_text(self.gain_doc_str());
 
-        bool_to_simple_change_gui_cmd(changed).inspect(|out| *gui_out_mut = Some(out.clone()));
+        if let Some(out) = bool_to_simple_change_gui_cmd(changed) {
+            gui_out_mut.replace(out);
+        };
 
         ui.separator();
-        {
+        if let Some(out) = {
             let c = ui.collapsing("Transformation", |ui| {
                 self.transformation
                     .draw_mut(gui_in.clone().clone_and_push_hier(self.transformation.id), ui)
             });
             c.header_response.on_hover_text(self.transformation_doc_str());
             c.body_returned.unwrap_or_default()
-        }
-        .inspect(|out| *gui_out_mut = Some(out.clone()));
+        } {
+            gui_out_mut.replace(out);
+        };
 
         gui_out
     }
@@ -1396,18 +1403,18 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
         ui.horizontal(|ui| {
             let param_name = "Input gain";
             ui.label(param_name).on_hover_text(self.in_gain_doc_str());
-            self.in_gain
-                .draw_mut(
-                    GuiInValue::Edit(GuiInValueEditParams {
-                        allow_interval_edit: false,
-                        slider_log_scale: false,
-                        name: param_name,
-                        choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
-                        gui_common_ctx: &gui_in,
-                    }),
-                    ui,
-                )
-                .inspect(|out| *gui_out_mut = Some(out.clone()));
+            if let Some(out) = self.in_gain.draw_mut(
+                GuiInValue::Edit(GuiInValueEditParams {
+                    allow_interval_edit: false,
+                    slider_log_scale: false,
+                    name: param_name,
+                    choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
+                    gui_common_ctx: &gui_in,
+                }),
+                ui,
+            ) {
+                gui_out_mut.replace(out);
+            };
         })
         .response
         .on_hover_text(self.in_gain_doc_str());
@@ -1415,27 +1422,30 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
         ui.separator();
         ui.collapsing("Accumulator", |ui| {
             ui.horizontal(|ui| {
-                self.accumulator
-                    .draw_mut(
-                        GuiInValue::Edit(GuiInValueEditParams {
-                            allow_interval_edit: false,
-                            slider_log_scale: false,
-                            name: "Accumulator",
-                            choice_case: ValueUsageContext::TfmStepAuxXrc.into(),
-                            gui_common_ctx: &gui_in,
-                        }),
-                        ui,
-                    )
-                    .inspect(|out| *gui_out_mut = Some(out.clone()));
+                if let Some(out) = self.accumulator.draw_mut(
+                    GuiInValue::Edit(GuiInValueEditParams {
+                        allow_interval_edit: false,
+                        slider_log_scale: false,
+                        name: "Accumulator",
+                        choice_case: ValueUsageContext::TfmStepAuxXrc.into(),
+                        gui_common_ctx: &gui_in,
+                    }),
+                    ui,
+                ) {
+                    gui_out_mut.replace(out);
+                };
                 ui.separator();
             });
 
             ui.separator();
             ui.horizontal(|ui| {
                 ui.collapsing("Transformation", |ui| {
-                    self.integrated_user_input_transform
+                    if let Some(out) = self
+                        .integrated_user_input_transform
                         .draw_mut(gui_in.clone_and_push_hier(self.integrated_user_input_transform.id), ui)
-                        .inspect(|out| *gui_out_mut = Some(out.clone()))
+                    {
+                        gui_out_mut.replace(out);
+                    }
                 })
                 .header_response
                 .on_hover_text(self.integrated_user_input_transform_doc_str());
@@ -1448,18 +1458,18 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
         ui.collapsing("Hold factor", |ui| {
             ui.separator();
             ui.horizontal(|ui| {
-                self.hold_factor
-                    .draw_mut(
-                        GuiInValue::Edit(GuiInValueEditParams {
-                            allow_interval_edit: false,
-                            slider_log_scale: false,
-                            name: "Choose hold factor source",
-                            choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
-                            gui_common_ctx: &gui_in,
-                        }),
-                        ui,
-                    )
-                    .inspect(|out| *gui_out_mut = Some(out.clone()));
+                if let Some(out) = self.hold_factor.draw_mut(
+                    GuiInValue::Edit(GuiInValueEditParams {
+                        allow_interval_edit: false,
+                        slider_log_scale: false,
+                        name: "Choose hold factor source",
+                        choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
+                        gui_common_ctx: &gui_in,
+                    }),
+                    ui,
+                ) {
+                    gui_out_mut.replace(out);
+                };
             });
         })
         .header_response
@@ -1470,20 +1480,23 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
             let param_name = "Auto-center halflife";
             ui.label("Auto-center halflife (0 == off)")
                 .on_hover_text(self.auto_center_halflife_doc_str());
-            ui.horizontal(|ui| {
-                self.auto_center_halflife.draw_mut(
-                    GuiInValue::Edit(GuiInValueEditParams {
-                        allow_interval_edit: true,
-                        slider_log_scale: false,
-                        name: param_name,
-                        choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
-                        gui_common_ctx: &gui_in,
-                    }),
-                    ui,
-                )
-            })
-            .inner
-            .inspect(|out| *gui_out_mut = Some(out.clone()));
+            if let Some(out) = ui
+                .horizontal(|ui| {
+                    self.auto_center_halflife.draw_mut(
+                        GuiInValue::Edit(GuiInValueEditParams {
+                            allow_interval_edit: true,
+                            slider_log_scale: false,
+                            name: param_name,
+                            choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
+                            gui_common_ctx: &gui_in,
+                        }),
+                        ui,
+                    )
+                })
+                .inner
+            {
+                gui_out_mut.replace(out);
+            };
         });
 
         if self.auto_center_halflife.port_get_numeric_value(None::<&()>) > 0.0 {
@@ -1492,25 +1505,27 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
                 let param_name = "Auto-center + force feedback";
                 ui.label(param_name)
                     .on_hover_text(Self::auto_center_along_force_feedback_doc_str_static());
-                self.auto_center_along_force_feedback
-                    .draw_mut(
-                        GuiInValue::Edit(GuiInValueEditParams {
-                            allow_interval_edit: false,
-                            slider_log_scale: false,
-                            name: param_name,
-                            choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
-                            gui_common_ctx: &gui_in,
-                        }),
-                        ui,
-                    )
-                    .inspect(|out| *gui_out_mut = Some(out.clone()));
+                if let Some(out) = self.auto_center_along_force_feedback.draw_mut(
+                    GuiInValue::Edit(GuiInValueEditParams {
+                        allow_interval_edit: false,
+                        slider_log_scale: false,
+                        name: param_name,
+                        choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
+                        gui_common_ctx: &gui_in,
+                    }),
+                    ui,
+                ) {
+                    gui_out_mut.replace(out);
+                };
             });
         }
 
         if let Some(ff) = &mut self.force_feedback {
             ui.separator();
             ui.collapsing("Force Feedback", |ui| {
-                ff.draw_mut(gui_in, ui).inspect(|out| *gui_out_mut = Some(out.clone()));
+                if let Some(out) = ff.draw_mut(gui_in, ui) {
+                    gui_out_mut.replace(out);
+                };
             })
             .header_response
             .on_hover_text(self.doc_str());
@@ -1525,7 +1540,9 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
             }
         }
 
-        bool_to_simple_change_gui_cmd(changed_simple).inspect(|out| *gui_out_mut = Some(out.clone()));
+        if let Some(out) = bool_to_simple_change_gui_cmd(changed_simple) {
+            gui_out_mut.replace(out);
+        };
 
         gui_out
     }
@@ -1749,7 +1766,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                                 ScriptAuxKind::Source => {
                                                     if let Some(src) = self.aux_srcs.get_mut(name) {
                                                         let window_title = format!("Choose script input {} ", name);
-                                                        src.draw_mut(
+                                                        if let Some(out) = src.draw_mut(
                                                             GuiInValue::Edit(GuiInValueEditParams {
                                                                 name: &window_title,
                                                                 choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
@@ -1758,14 +1775,15 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                                                 gui_common_ctx: &gui_in.1,
                                                             }),
                                                             ui,
-                                                        )
-                                                        .inspect(|out| *gui_out_mut = Some(out.clone()));
+                                                        ) {
+                                                            gui_out_mut.replace(out);
+                                                        };
                                                     }
                                                 }
                                                 ScriptAuxKind::Destination => {
                                                     if let Some(dst) = self.aux_dsts.get_mut(name) {
                                                         let window_title = format!("Choose script output {} ", name);
-                                                        dst.draw_mut(
+                                                        if let Some(out) = dst.draw_mut(
                                                             GuiInValue::Edit(GuiInValueEditParams {
                                                                 name: &window_title,
                                                                 choice_case: ValueUsageContext::TfmStepAuxDst.into(),
@@ -1774,16 +1792,18 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                                                 gui_common_ctx: &gui_in.1,
                                                             }),
                                                             ui,
-                                                        )
-                                                        .inspect(|out| *gui_out_mut = Some(out.clone()));
+                                                        ) {
+                                                            gui_out_mut.replace(out);
+                                                        };
                                                     }
                                                 }
                                                 ScriptAuxKind::Transformation => {
                                                     if let Some(tfm) = self.aux_transformations.get_mut(name) {
                                                         ui.push_id(idx, |ui| {
                                                             ui.vertical(|ui| {
-                                                                tfm.draw_mut(gui_in.1, ui)
-                                                                    .inspect(|out| *gui_out_mut = Some(out.clone()));
+                                                                if let Some(out) = tfm.draw_mut(gui_in.1, ui) {
+                                                                    gui_out_mut.replace(out);
+                                                                };
                                                             });
                                                         });
                                                     }

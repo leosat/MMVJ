@@ -94,18 +94,18 @@ impl<'s> DrawEgui<'s> for Mapping {
                 ui.separator();
                 // ----------------------------------
                 ui.horizontal(|ui| {
-                    self.src
-                        .draw_mut(
-                            GuiInValue::Edit(GuiInValueEditParams {
-                                allow_interval_edit: true,
-                                slider_log_scale: false,
-                                name: "Choose main mapping source",
-                                choice_case: ValueUsageContext::MappingSrc.into(),
-                                gui_common_ctx: &gui_in_common,
-                            }),
-                            ui,
-                        )
-                        .inspect(|out| *gui_out_mut = Some(out.clone()));
+                    if let Some(out) = self.src.draw_mut(
+                        GuiInValue::Edit(GuiInValueEditParams {
+                            allow_interval_edit: true,
+                            slider_log_scale: false,
+                            name: "Choose main mapping source",
+                            choice_case: ValueUsageContext::MappingSrc.into(),
+                            gui_common_ctx: &gui_in_common,
+                        }),
+                        ui,
+                    ) {
+                        gui_out_mut.replace(out);
+                    };
                 });
                 if let Ok(srcs) = collect_and_cache_dyn_srcs(ui, &self.transformation).try_lock()
                     && !srcs.is_empty()
@@ -115,18 +115,18 @@ impl<'s> DrawEgui<'s> for Mapping {
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
-                    self.dst
-                        .draw_mut(
-                            GuiInValue::Edit(GuiInValueEditParams {
-                                allow_interval_edit: true,
-                                slider_log_scale: false,
-                                name: "Choose main mapping destination",
-                                choice_case: ValueUsageContext::MappingDst.into(),
-                                gui_common_ctx: &gui_in_common,
-                            }),
-                            ui,
-                        )
-                        .inspect(|out| *gui_out_mut = Some(out.clone()));
+                    if let Some(out) = self.dst.draw_mut(
+                        GuiInValue::Edit(GuiInValueEditParams {
+                            allow_interval_edit: true,
+                            slider_log_scale: false,
+                            name: "Choose main mapping destination",
+                            choice_case: ValueUsageContext::MappingDst.into(),
+                            gui_common_ctx: &gui_in_common,
+                        }),
+                        ui,
+                    ) {
+                        gui_out_mut.replace(out);
+                    };
                 });
                 let dsts = collect_and_cache_dyn_dsts(ui, &self.transformation);
                 if let Ok(dsts) = dsts.try_lock()
@@ -139,9 +139,9 @@ impl<'s> DrawEgui<'s> for Mapping {
                 ui.collapsing(
                     gui_style.tfm_big_title_decorate(egui::RichText::new("Transformation")),
                     |ui| {
-                        self.transformation
-                            .draw_mut(gui_in_common, ui)
-                            .inspect(|out| *gui_out_mut = Some(out.clone()))
+                        if let Some(out) = self.transformation.draw_mut(gui_in_common, ui) {
+                            gui_out_mut.replace(out);
+                        }
                     },
                 );
                 ui.separator();
@@ -239,24 +239,24 @@ impl crate::gui_main::GuiMain {
                                         egui::ScrollArea::vertical()
                                             .scroll_source(ScrollSource::ALL)
                                             .show(ui, |ui| {
-                                                mapping
-                                                    .draw_mut(
-                                                        (
-                                                            self.gui_tab_mappings_current_opened_mapping_idx,
-                                                            GuiInCommon {
-                                                                graph_states: &self.telemetry_graphs,
-                                                                cfg_devices: &self.cfg.devices,
-                                                                cfg_variables: &self.cfg.variables,
-                                                                transient_script_aux_edits: &self
-                                                                    .transient_states_script_aux_edit,
-                                                                hier: &UncheckedRefCell::new(Vec::new()),
-                                                                style: &self.style,
-                                                                mode: &self.cfg.global.mode,
-                                                            },
-                                                        ),
-                                                        ui,
-                                                    )
-                                                    .inspect(|out| *gui_out_mut = Some(out.clone()));
+                                                if let Some(out) = mapping.draw_mut(
+                                                    (
+                                                        self.gui_tab_mappings_current_opened_mapping_idx,
+                                                        GuiInCommon {
+                                                            graph_states: &self.telemetry_graphs,
+                                                            cfg_devices: &self.cfg.devices,
+                                                            cfg_variables: &self.cfg.variables,
+                                                            transient_script_aux_edits: &self
+                                                                .transient_states_script_aux_edit,
+                                                            hier: &UncheckedRefCell::new(Vec::new()),
+                                                            style: &self.style,
+                                                            mode: &self.cfg.global.mode,
+                                                        },
+                                                    ),
+                                                    ui,
+                                                ) {
+                                                    gui_out_mut.replace(out);
+                                                };
                                             });
                                     },
                                 ) {
