@@ -23,6 +23,7 @@ use crate::gui_style::GuiStyle;
 use crate::gui_telemetry_graph::GuiTelemetryGraphStates;
 use crate::gui_undo::GuiCfgUndo;
 use crate::hid_manager::{AvailableHIDDeviceInfo, HidManager};
+use crate::mapping::MappingEngineCmd;
 #[cfg(feature = "midi")]
 use crate::midi::{AvailableMidiDeviceInfo, MidiManager};
 use crate::schemas_cfg::Config;
@@ -1084,7 +1085,8 @@ impl GuiMain {
                         log::error!("Dnd job failed to complete in 2 traversals. Error in implementation. {dnd_job:?}");
                     }
                 }
-                self.execute_gui_command(GuiCmd::ConfigChangeSimple, ui)?;
+                self.cfg.mappings.sanitize_inplace(());
+                self.execute_gui_command(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter), ui)?;
             }
             GuiCmd::DragAndDrop(..) | GuiCmd::LocalItemRemove(..) => {
                 log::error!(
