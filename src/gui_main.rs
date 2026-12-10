@@ -394,6 +394,16 @@ impl eframe::App for GuiMain {
                     };
 
                     ui.separator();
+                    if ui
+                        .button(egui::RichText::new(egui_phosphor::regular::FAN).size(16.0))
+                        .on_hover_text("Restart driver with current config")
+                        .clicked()
+                    {
+                        let _ = self
+                            .execute_gui_command(GuiCmd::ConfigChangeDriverRestart, ui)
+                            .inspect_err(|e| log::error!("{e}"));
+                    }
+                    ui.separator();
                     ui.menu_button("File", |ui| {
                         ui.separator();
                         if ui
