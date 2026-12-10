@@ -294,6 +294,15 @@ pub async fn run(
                 .inspect_err(|e| {
                     log::error!("Error while stopping HID manager: {e}");
                 });
+
+            #[cfg(feature = "midi")]
+            {
+                let _ = midi_mgr
+                    .stop(DeviceManagerStopMode::StopAllNonPersistent)
+                    .inspect_err(|e| {
+                        log::error!("Error while stopping MIDI manager: {e}");
+                    });
+            }
         }
 
         is_first_run = false;

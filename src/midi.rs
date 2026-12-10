@@ -580,9 +580,12 @@ impl DeviceManagerCommon for MidiManager {
         match stop_mode {
             DeviceManagerStopMode::StopAll => self.connections.borrow_mut().clear(),
             DeviceManagerStopMode::StopAllNonPersistent => {
-                log::error!(
-                    "Asking MIDI manager to stop non-persistent devices, but virtual MIDI devices are not yet supported."
-                );
+                #[cfg(debug_assertions)]
+                {
+                    log::warn!(
+                        "Asking MIDI manager to stop non-persistent devices, but virtual MIDI devices are not yet supported."
+                    );
+                }
                 self.connections.borrow_mut().clear();
             }
         };
