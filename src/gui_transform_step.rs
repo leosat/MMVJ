@@ -164,6 +164,7 @@ pub(crate) struct GuiInCommon<'g> {
     #[allow(clippy::all)]
     pub(crate) transient_script_aux_edits: &'g UncheckedRefCell<HashMap<(ObjId, ScriptAuxKind), (String, String)>>,
     pub(crate) hier: &'g UncheckedRefCell<Vec<usize>>,
+    pub(crate) exe_ctx_requires_base_tick: bool,
 }
 
 impl<'g> GuiInCommon<'g> {

@@ -286,16 +286,6 @@ where
 
             gui_in.set_value_choice_ctx(None);
 
-            if port.port_inner_ref().value_is_dst() && port.port_inner_ref().writeback_is_shadowed(true, *port.get_id())
-            {
-                ui.label(
-                    egui::RichText::new(egui_phosphor::regular::X_CIRCLE)
-                        .size(18.0)
-                        .color(egui::Color32::RED),
-                )
-                .on_hover_text("Writeback is shadowed on base tick due to concurrent active input");
-            }
-
             if port.port_inner_ref().value_is_static() {
                 *gui_out_mut = ui.horizontal(|ui| port.port_inner_mut().draw_mut(gui_in, ui)).inner;
 
@@ -315,7 +305,7 @@ where
                     *gui_out_mut = Some(out);
                 }
 
-                let mut value_port_editor = |ui: &mut egui::Ui, port: &mut PortT| {
+                let mut draw_value_port_editor = |ui: &mut egui::Ui, port: &mut PortT| {
                     ui.separator();
                     if let Some(out) = ui.horizontal(|ui| port.port_inner_mut().draw_mut(gui_in, ui)).inner {
                         *gui_out_mut = Some(out);
@@ -395,7 +385,7 @@ where
                 };
 
                 //---------------------------
-                let clipping_indicator = |ui: &mut egui::Ui, port: &mut PortT| {
+                let draw_clipping_indicator = |ui: &mut egui::Ui, port: &mut PortT| {
                     crate::gui_common::with_clipping_indicator_state(
                         ui,
                         ui.scope_id().with(port as *mut PortT),
@@ -430,12 +420,29 @@ where
                     // });
                 };
 
+                // -------------------------
+                let draw_shadowing_info = |ui: &mut egui::Ui, port: &mut PortT| {
+                    if params.gui_common_ctx.exe_ctx_requires_base_tick
+                        && port.port_inner_ref().value_is_dst()
+                        && port.port_inner_ref().writeback_is_shadowed(true, *port.get_id())
+                    {
+                        ui.separator();
+                        ui.label(
+                            egui::RichText::new(egui_phosphor::regular::X_CIRCLE)
+                                .size(18.0)
+                                .color(egui::Color32::RED),
+                        )
+                        .on_hover_text("Writeback is shadowed on base tick due to concurrent active input");
+                    }
+                };
+
                 // --------------------------
                 if port.port_transformation_ref().is_none() && port.port_get_remap_interval().is_none() {
                     SanPolicyT::draw_san_info::<<PortT as ValuePortIface>::InnerT>(ui);
-                    value_port_editor(ui, port);
+                    draw_value_port_editor(ui, port);
                     ui.separator();
-                    clipping_indicator(ui, port);
+                    draw_clipping_indicator(ui, port);
+                    draw_shadowing_info(ui, port);
                 } else {
                     draw_button_to_window(
                         "Editing value port parameters",
@@ -444,7 +451,7 @@ where
                         "Edit value port remapping and transformation parameters",
                         "... editing ...",
                         ui,
-                        |ui| value_port_editor(ui, port),
+                        |ui| draw_value_port_editor(ui, port),
                     );
 
                     SanPolicyT::draw_san_info::<<PortT as ValuePortIface>::InnerT>(ui);
@@ -471,7 +478,7 @@ where
                             .scroll_source(ScrollSource::ALL)
                             .min_scrolled_height(300.0)
                             .show(ui, |ui| {
-                                ui.push_id("on hover editor", |ui| value_port_editor(ui, port));
+                                ui.push_id("on hover editor", |ui| draw_value_port_editor(ui, port));
                             });
                     });
 
@@ -481,21 +488,9 @@ where
                     port.port_get_interval().draw_mut(GuiInInterval::Display, ui);
 
                     ui.separator();
-                    clipping_indicator(ui, port);
+                    draw_clipping_indicator(ui, port);
 
-                    // ui.vertical(|ui| {
-                    //     ui.set_max_width(1000.0);
-                    //     draw_collapsing_ui(ui, Some(port as *mut PortT), None, |ui| {
-                    //         ui.label(egui::RichText::new(egui_phosphor::bold::PLUGS).size(14.0))
-                    //             .on_hover_text("Value port: allows sanitization and optional range remapping");
-                    //         // ui.label(format!("PORT({})", port.port_get_identity_str()));
-                    //         ui.separator();
-                    //         clipping_indicator(ui, port);
-                    //     })
-                    //     .body(|ui| {
-                    //         value_port_editor(ui, port);
-                    //     })
-                    // });
+                    draw_shadowing_info(ui, port);
                 }
             }
         }
