@@ -423,7 +423,26 @@ impl WithSelfSanitize for Mapping {
             )));
 
         if self.autorun.is_auto() {
-            *self.autorun = self.requires_base_tick();
+            *self.autorun = self.transformation.steps.iter().any(|s| {
+                #[allow(unused_mut)]
+                let mut ret = matches!(
+                    s,
+                    TfmStepCfg::Steering { .. }
+                        | TfmStepCfg::RaiseFall { .. }
+                        | TfmStepCfg::Ema { .. }
+                        | TfmStepCfg::OneEuro { .. }
+                );
+                #[cfg(feature = "scripting")]
+                {
+                    ret |= matches!(s, TfmStepCfg::Script { .. });
+                }
+                ret
+            }) || collect_dynamic_value_matchers(self, |ctx| {
+                ctx.contains(DynValFilter::Var) /*&& ctx.contains(DynValFilter::Src)*/
+            })
+            .is_empty()
+            .not()
+                || self.src.port_inner_ref().is_static()
         }
     }
 
@@ -432,26 +451,7 @@ impl WithSelfSanitize for Mapping {
 
 impl Mapping {
     pub(crate) fn requires_base_tick(&self) -> bool {
-        self.transformation.steps.iter().any(|s| {
-            #[allow(unused_mut)]
-            let mut ret = matches!(
-                s,
-                TfmStepCfg::Steering { .. }
-                    | TfmStepCfg::RaiseFall { .. }
-                    | TfmStepCfg::Ema { .. }
-                    | TfmStepCfg::OneEuro { .. }
-            );
-            #[cfg(feature = "scripting")]
-            {
-                ret |= matches!(s, TfmStepCfg::Script { .. });
-            }
-            ret
-        }) || collect_dynamic_value_matchers(self, |ctx| {
-            ctx.contains(DynValFilter::Var) /*&& ctx.contains(DynValFilter::Src)*/
-        })
-        .is_empty()
-        .not()
-            || self.src.port_inner_ref().is_static()
+        *self.autorun
     }
 }
 
