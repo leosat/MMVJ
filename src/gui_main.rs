@@ -549,6 +549,7 @@ impl eframe::App for GuiMain {
                                     ui.separator();
                                     ui.collapsing("Third-party components licenses", |ui| {
                                         egui::ScrollArea::vertical()
+                                            .scroll_source(ScrollSource::ALL)
                                             .show(ui, |ui| ui.label(&*crate::config::LICENSE_THIRDPARTY));
                                     });
                                 });

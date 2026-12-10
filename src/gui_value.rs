@@ -911,52 +911,64 @@ pub(crate) fn draw_value_choice_iface(
                 .id(egui_id_window_open)
                 .scroll([true, true])
                 .show(ui.ctx(), |ui| {
-                    let mut static_value = None;
-                    if choice_context.is_dst() {
-                        if choice_context.is_src() {
-                            ui.separator();
-                            ui.collapsing("Sink (a local variable)", |ui| {
-                                ui.separator();
-                                if ui.button("Sink").clicked() {
-                                    static_value = Some(ValueTargets::Xrc(ValueXrcs::Sink(Default::default())));
+                    egui::ScrollArea::vertical()
+                        .scroll_source(ScrollSource::ALL)
+                        .min_scrolled_height(400.0)
+                        .show(ui, |ui| {
+                            let mut static_value = None;
+                            if choice_context.is_dst() {
+                                if choice_context.is_src() {
+                                    ui.separator();
+                                    ui.collapsing("Sink (a local variable)", |ui| {
+                                        ui.separator();
+                                        if ui.button("Sink").clicked() {
+                                            static_value = Some(ValueTargets::Xrc(ValueXrcs::Sink(Default::default())));
+                                        }
+                                    });
+                                } else {
+                                    ui.separator();
+                                    ui.collapsing("Void", |ui| {
+                                        ui.separator();
+                                        if ui.button("Void").clicked() {
+                                            static_value = Some(ValueTargets::Dst(ValueDsts::Void(None)));
+                                        }
+                                    });
                                 }
-                            });
-                        } else {
-                            ui.separator();
-                            ui.collapsing("Void", |ui| {
+                            } else {
                                 ui.separator();
-                                if ui.button("Void").clicked() {
-                                    static_value = Some(ValueTargets::Dst(ValueDsts::Void(None)));
-                                }
-                            });
-                        }
-                    } else {
-                        ui.separator();
-                        ui.collapsing("Static", |ui| {
-                            ui.separator();
-                            if ui.button("Local static value").clicked() {
-                                static_value = Some(ValueTargets::Src(ValueSrcs::Static(Default::default())));
+                                ui.collapsing("Static", |ui| {
+                                    ui.separator();
+                                    if ui.button("Local static value").clicked() {
+                                        static_value = Some(ValueTargets::Src(ValueSrcs::Static(Default::default())));
+                                    }
+                                });
                             }
-                        });
-                    }
 
-                    if static_value.is_some() {
-                        return static_value;
-                    }
-
-                    if let Some(dynamic) =
-                        draw_value_choice_iface_window(&choice_context, ui, cfg_devices, cfg_variables)
-                    {
-                        return match choice_context {
-                            ValueUsageContext::TfmStepAuxSrc | ValueUsageContext::MappingSrc => {
-                                Some(ValueTargets::Src(ValueSrcs::Dynamic(dynamic)))
+                            if static_value.is_some() {
+                                return static_value;
                             }
-                            ValueUsageContext::MappingDst => Some(ValueTargets::Dst(ValueDsts::Dynamic(dynamic))),
-                            ValueUsageContext::TfmStepAuxDst => Some(ValueTargets::Dst(ValueDsts::Dynamic(dynamic))),
-                            ValueUsageContext::TfmStepAuxXrc => Some(ValueTargets::Xrc(ValueXrcs::Dynamic(dynamic))),
-                        };
-                    }
-                    None
+
+                            if let Some(dynamic) =
+                                draw_value_choice_iface_window(&choice_context, ui, cfg_devices, cfg_variables)
+                            {
+                                return match choice_context {
+                                    ValueUsageContext::TfmStepAuxSrc | ValueUsageContext::MappingSrc => {
+                                        Some(ValueTargets::Src(ValueSrcs::Dynamic(dynamic)))
+                                    }
+                                    ValueUsageContext::MappingDst => {
+                                        Some(ValueTargets::Dst(ValueDsts::Dynamic(dynamic)))
+                                    }
+                                    ValueUsageContext::TfmStepAuxDst => {
+                                        Some(ValueTargets::Dst(ValueDsts::Dynamic(dynamic)))
+                                    }
+                                    ValueUsageContext::TfmStepAuxXrc => {
+                                        Some(ValueTargets::Xrc(ValueXrcs::Dynamic(dynamic)))
+                                    }
+                                };
+                            }
+                            None
+                        })
+                        .inner
                 })
                 .unwrap()
                 .inner
