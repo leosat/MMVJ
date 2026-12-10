@@ -11,7 +11,7 @@ use crate::schemas_transform::TfmStepCfg;
 use crate::schemas_transform::collect_dynamic_value_matchers;
 use crate::schemas_value::AutoOrManual;
 use crate::schemas_value::ValueDsts;
-use crate::schemas_value::ValueIface;
+use crate::schemas_value::ValueEndpointIface;
 use crate::schemas_value::ValueSrcs;
 use crate::schemas_value::WithLastKnownIO;
 use crate::schemas_value::WithLastKnownIOSettable;

@@ -8,7 +8,7 @@ use crate::schemas_common::{ObjId, WithRuntimeId};
 use crate::schemas_mapping::WithMappingTriggerPredicateMut;
 use crate::schemas_transform::TfmSeqCfg;
 use crate::schemas_value::{
-    AutoOrManual, InputValueMetadata, TfmValueData, ValueDsts, ValueIface, ValueSrcs, ValueXrcs,
+    AutoOrManual, InputValueMetadata, TfmValueData, ValueDsts, ValueEndpointIface, ValueSrcs, ValueXrcs,
     WithDeviceControlMatcherRef, WithLastKnownIO, WithLastKnownIOSettable,
 };
 use crate::tfm_exec::{TfmExecCtx, WithTfmExec, get_out_of_range_policy};
@@ -26,7 +26,7 @@ use crate::{base_num::BaseNumT, num_interval::NumInterval};
 
 impl<InnerT, SanT, RemapT, TfmT> WithLastKnownIO for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -47,7 +47,7 @@ where
 
 impl<InnerT, SanT, RemapT, TfmT> WithLastKnownIOSettable for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -62,7 +62,7 @@ where
 // --------------------------------------------------------
 pub(crate) trait ValuePortIface: WithSelfSanitize + WithDeviceControlMatcherRef // + WithMappingTriggerPredicateMut
 {
-    type InnerT: ValueIface;
+    type InnerT: ValueEndpointIface;
     type RemapT: PortRemapPolicy<<Self::InnerT as WithNumericValue>::ValueT>;
     type SanT: PortSanPolicy<Self::InnerT>;
 
@@ -121,7 +121,7 @@ pub(crate) trait ValuePortIface: WithSelfSanitize + WithDeviceControlMatcherRef 
 
 impl<InnerT, SanT, RemapT, TfmT> WithDeviceControlMatcherRef for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -136,9 +136,11 @@ where
 #[derive(JsonSchema, Debug, Clone, PartialOrd, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 #[serde(deny_unknown_fields)]
-#[serde(bound(serialize = "InnerT: ValueIface, <InnerT as WithNumericValue>::ValueT: serde::Serialize"))]
-#[serde(bound(deserialize = "InnerT: ValueIface, <InnerT as WithNumericValue>::ValueT: serde::Deserialize<'de>"))]
-enum ValuePortSerdeHelper<InnerT: ValueIface> {
+#[serde(bound(serialize = "InnerT: ValueEndpointIface, <InnerT as WithNumericValue>::ValueT: serde::Serialize"))]
+#[serde(bound(
+    deserialize = "InnerT: ValueEndpointIface, <InnerT as WithNumericValue>::ValueT: serde::Deserialize<'de>"
+))]
+enum ValuePortSerdeHelper<InnerT: ValueEndpointIface> {
     AsPort {
         //#[serde(flatten)] // Fails when inner is serialized to a single number.
         #[serde(alias = "source", alias = "destination", alias = "target")]
@@ -154,7 +156,7 @@ enum ValuePortSerdeHelper<InnerT: ValueIface> {
 
 impl<InnerT, SanT, RemapT, TfmT> From<ValuePortSerdeHelper<InnerT>> for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface, //<TfmPolicyT = TfmT>,
+    InnerT: ValueEndpointIface, //<TfmPolicyT = TfmT>,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -189,7 +191,7 @@ where
 
 impl<InnerT, SanT, RemapT, TfmT> From<ValuePort<InnerT, SanT, RemapT, TfmT>> for ValuePortSerdeHelper<InnerT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -396,13 +398,13 @@ impl TfmPolicyDefaultChoice for ValueXrcs {
 #[serde(from = "ValuePortSerdeHelper<InnerT>", into = "ValuePortSerdeHelper<InnerT>")]
 #[serde(bound(serialize = "
     TfmT: TfmPolicyIface,
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     <InnerT as WithNumericValue>::ValueT: serde::Serialize
 "))] // <TfmPolicyT = TfmT>
 #[serde(bound(deserialize = "
     TfmT: TfmPolicyIface,
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     <InnerT as WithNumericValue>::ValueT: for<'q> serde::Deserialize<'q>
 "))] // <TfmPolicyT = TfmT>
@@ -413,7 +415,7 @@ pub(crate) struct ValuePort<
     TfmT = <InnerT as TfmPolicyDefaultChoice>::TfmPolicyT,
 > where
     TfmT: TfmPolicyIface,
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
 {
@@ -452,7 +454,7 @@ struct WritebackPraeludeInput {
 
 impl<InnerT, SanT, RemapT, TfmT> ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -488,7 +490,7 @@ where
 
 impl<InnerT, SanT, RemapT, TfmT> PartialEq for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -507,7 +509,7 @@ where
 
 impl<InnerT, SanT, RemapT, TfmT> PartialOrd for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -544,7 +546,7 @@ where
 // ----------------------------------------------
 impl<InnerT, SanT, RemapT, TfmT> Default for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -570,7 +572,7 @@ where
 
 impl<InnerT, SanT, RemapT, TfmT> From<InnerT> for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -585,7 +587,7 @@ where
 
 impl<InnerT, SanT, RemapT, TfmT> WithRuntimeId for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -601,7 +603,7 @@ where
 
 impl<InnerT, SanT, RemapT, TfmT> Bounds for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -632,13 +634,15 @@ where
 
 impl<InnerT, SanT, RemapT, TfmT> WithSelfSanitize for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
 {
     type SanInputT = ();
     fn sanitize_inplace(&mut self, _: Self::SanInputT) {
+        self.inner.writeback_shadowing_reset();
+
         self._port_identity_string = {
             let mut identity_string = self.port_inner_ref().value_identity();
             if self.port_transformation_ref().is_some() {
@@ -692,7 +696,7 @@ where
 
 impl<InnerT, SanT, RemapT, TfmT> WithMappingTriggerPredicateMut for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -709,7 +713,7 @@ where
 
 impl<InnerT, SanT, RemapT, TfmT> ValuePortIface for ValuePort<InnerT, SanT, RemapT, TfmT>
 where
-    InnerT: ValueIface,
+    InnerT: ValueEndpointIface,
     SanT: PortSanPolicy<InnerT>,
     RemapT: PortRemapPolicy<InnerT::ValueT>,
     TfmT: TfmPolicyIface,
@@ -833,6 +837,12 @@ where
         <Self::InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
         <Self::InnerT as WithNumericValue>::ValueT: num_traits::ToPrimitive,
     {
+        if self.inner.writeback_is_shadowed(ctx.is_base_tick(), *self.get_id()) {
+            return;
+        }
+
+        self.inner.writeback_shadowing_set_last_active_input_id(*self.get_id());
+
         self.port_set_numeric_value(value, Some(ctx));
         self.port_flush_numeric_value_to_devices(ctx);
     }
@@ -891,8 +901,8 @@ where
 
 // -----------------------------
 
-impl<InnerT: ValueIface + WithNumIntervalSanitizerStatic + TfmPolicyDefaultChoice> WithNumIntervalSanitizerStatic
-    for ValuePort<InnerT, SanPolicyUseFromPortInner>
+impl<InnerT: ValueEndpointIface + WithNumIntervalSanitizerStatic + TfmPolicyDefaultChoice>
+    WithNumIntervalSanitizerStatic for ValuePort<InnerT, SanPolicyUseFromPortInner>
 where
     Self: WithNumIntervalSanitizerStatic,
     Self: WithNumericValue<ValueT = <InnerT as WithNumericValue>::ValueT>,
@@ -1000,7 +1010,22 @@ macro_rules! make_port_inner_nutype {
             }
         }
 
-        impl $crate::schemas_value::ValueIface for $name {
+
+        impl $crate::schemas_common::WithWritebackShadowing for $name {
+            type LastActiveInputIdInT = usize;
+            type LastActiveInputIdOutT = Option<usize>;
+            fn writeback_shadowing_set_last_active_input_id(&self, active_input_id: Self::LastActiveInputIdInT) {
+                self.as_ref().writeback_shadowing_set_last_active_input_id(active_input_id);
+            }
+            fn writeback_shadowing_get_last_active_input_id(&self) -> Self::LastActiveInputIdOutT {
+                self.as_ref().writeback_shadowing_get_last_active_input_id()
+            }
+            fn writeback_shadowing_reset(&self) {
+                self.as_ref().writeback_shadowing_reset();
+            }
+        }
+
+        impl $crate::schemas_value::ValueEndpointIface for $name {
             fn value_is_xrc_sink(&self) -> bool {
                 self.as_ref().value_is_xrc_sink()
             }
@@ -1016,6 +1041,19 @@ macro_rules! make_port_inner_nutype {
             fn value_is_void(&self) -> bool {
                 self.as_ref().value_is_void()
             }
+
+            fn value_is_src(&self) -> bool {
+                self.as_ref().value_is_src()
+            }
+
+            fn value_is_dst(&self) -> bool {
+                self.as_ref().value_is_dst()
+            }
+
+            fn value_is_xrc(&self) -> bool {
+                self.as_ref().value_is_xrc()
+            }
+
         }
 
         impl ::schemars::JsonSchema for $name {

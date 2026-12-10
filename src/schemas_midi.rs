@@ -7,8 +7,8 @@ use crate::{
     num_interval::NumInterval,
     schemas_cfg::DescriptionCfg,
     schemas_common::{
-        BaseTickEnabledFlag, ControlCfgCommonIface, DeviceCfgCommonIface, EnabledFlagCfg,
-        MarkedAsFromPredefinedControl, ObjId, WithRuntimeId, deserialize_device_controls,
+        ControlCfgCommonIface, DeviceCfgCommonIface, EnabledFlagCfg, LastActiveInputIdInfo,
+        MarkedAsFromPredefinedControl, ObjId, WithRuntimeId, WithWritebackShadowing, deserialize_device_controls,
         deserialize_lenient_int_range,
     },
     schemas_predefined::MidiControlPredefined,
@@ -351,13 +351,29 @@ pub(crate) struct MidiControlMatcherCfg {
     pub(crate) id: ObjId,
     #[serde(skip)]
     #[traverse(skip)]
-    pub(crate) base_tick_enabled: BaseTickEnabledFlag,
+    last_active_input_info: LastActiveInputIdInfo,
     #[serde(skip)]
     #[traverse(skip)]
     current_value: Arc<CachePadded<BaseAtomicIntNumT>>,
     #[serde(skip)]
     #[traverse(skip)]
     _dst_refs_count: Arc<CachePadded<AtomicUsize>>,
+}
+
+impl WithWritebackShadowing for MidiControlMatcherCfg {
+    type LastActiveInputIdInT = usize;
+    type LastActiveInputIdOutT = usize;
+    fn writeback_shadowing_set_last_active_input_id(&self, mapping_id: usize) {
+        self.last_active_input_info.0.store(mapping_id, Relaxed);
+    }
+
+    fn writeback_shadowing_get_last_active_input_id(&self) -> usize {
+        self.last_active_input_info.0.load(Relaxed)
+    }
+
+    fn writeback_shadowing_reset(&self) {
+        self.last_active_input_info.0.store(Default::default(), Relaxed);
+    }
 }
 
 impl ControlCfgCommonIface for MidiControlMatcherCfg {
@@ -408,7 +424,7 @@ impl From<MidiControlPredefined> for MidiControlMatcherCfg {
             range: value.range,
             description: value.description,
             id: Default::default(),
-            base_tick_enabled: Default::default(),
+            last_active_input_info: Default::default(),
             current_value: Default::default(),
             from_predefined: Default::default(),
             _dst_refs_count: Default::default(),

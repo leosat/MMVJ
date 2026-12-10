@@ -3,7 +3,7 @@ use std::{
     ops::{Deref, DerefMut},
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
 };
 
@@ -69,19 +69,27 @@ impl Deref for ObjId {
 pub(crate) struct CfgOpjectIdPath(Vec<ObjId>);
 
 // ---------------------------------------
+
 #[derive(Debug, Clone, JsonSchema)]
-pub(crate) struct BaseTickEnabledFlag(Arc<AtomicBool>);
-impl Default for BaseTickEnabledFlag {
+pub(crate) struct LastActiveInputIdInfo(pub(crate) Arc<AtomicUsize>);
+impl Default for LastActiveInputIdInfo {
     fn default() -> Self {
-        Self(Arc::new(AtomicBool::from(true)))
+        Self(Arc::new(Default::default()))
     }
 }
 
-impl Deref for BaseTickEnabledFlag {
-    type Target = AtomicBool;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
+pub(crate) trait WithWritebackShadowing {
+    type LastActiveInputIdInT: Default + Into<Self::LastActiveInputIdOutT> + PartialEq + Copy;
+    type LastActiveInputIdOutT: Default + From<Self::LastActiveInputIdInT> + PartialEq;
+    fn writeback_shadowing_set_last_active_input_id(&self, active_input_id: Self::LastActiveInputIdInT);
+    fn writeback_shadowing_get_last_active_input_id(&self) -> Self::LastActiveInputIdOutT;
+    #[allow(unused)]
+    fn writeback_shadowing_reset(&self);
+    fn writeback_is_shadowed(&self, is_base_tick: bool, active_input_id: Self::LastActiveInputIdInT) -> bool {
+        let last_input_id = self.writeback_shadowing_get_last_active_input_id();
+        is_base_tick
+            && last_input_id != Self::LastActiveInputIdOutT::from(Self::LastActiveInputIdInT::default())
+            && last_input_id != active_input_id.into()
     }
 }
 

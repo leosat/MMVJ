@@ -1,9 +1,7 @@
 use deserialize_untagged_verbose_error::DeserializeUntaggedVerboseError;
 use serde::Serialize;
-use std::sync::atomic::AtomicBool;
 use traversable::{Traversable, TraversableMut};
 
-use crate::relativity::Relativity;
 #[cfg(feature = "midi")]
 use crate::schemas_midi::MidiControlMatcherCfg;
 use crate::{
@@ -14,6 +12,7 @@ use crate::{
     schemas_hid::HidControlMatcherCfg,
     schemas_value::{WithLastKnownIO, WithLastKnownIOSettable, WithNumericValue, WithNumericValueSettable},
 };
+use crate::{relativity::Relativity, schemas_common::WithWritebackShadowing};
 
 #[derive(Debug, Clone, Serialize, DeserializeUntaggedVerboseError, PartialEq, TraversableMut, Traversable)]
 #[serde(untagged)]
@@ -21,6 +20,34 @@ pub(crate) enum ControlMatchers {
     #[cfg(feature = "midi")]
     Midi(MidiControlMatcherCfg),
     Hid(HidControlMatcherCfg),
+}
+
+impl WithWritebackShadowing for ControlMatchers {
+    type LastActiveInputIdInT = usize;
+    type LastActiveInputIdOutT = usize;
+    fn writeback_shadowing_set_last_active_input_id(&self, active_input_id: Self::LastActiveInputIdInT) {
+        match self {
+            #[cfg(feature = "midi")]
+            ControlMatchers::Midi(m) => m.writeback_shadowing_set_last_active_input_id(active_input_id),
+            ControlMatchers::Hid(h) => h.writeback_shadowing_set_last_active_input_id(active_input_id),
+        }
+    }
+
+    fn writeback_shadowing_get_last_active_input_id(&self) -> Self::LastActiveInputIdOutT {
+        match self {
+            #[cfg(feature = "midi")]
+            ControlMatchers::Midi(m) => m.writeback_shadowing_get_last_active_input_id(),
+            ControlMatchers::Hid(h) => h.writeback_shadowing_get_last_active_input_id(),
+        }
+    }
+
+    fn writeback_shadowing_reset(&self) {
+        match self {
+            #[cfg(feature = "midi")]
+            ControlMatchers::Midi(m) => m.writeback_shadowing_reset(),
+            ControlMatchers::Hid(h) => h.writeback_shadowing_reset(),
+        }
+    }
 }
 
 impl WithNumericValueSettable for ControlMatchers {
@@ -86,15 +113,6 @@ impl WithRuntimeId for ControlMatchers {
 }
 
 impl ControlMatchers {
-    // TODO: mappings shadowing.
-    pub(crate) fn get_base_tick_enabled_flag(&self) -> &AtomicBool {
-        match self {
-            #[cfg(feature = "midi")]
-            ControlMatchers::Midi(cm) => &cm.base_tick_enabled,
-            ControlMatchers::Hid(cm) => &cm.base_tick_enabled,
-        }
-    }
-
     pub(crate) fn get_relativity(&self) -> Relativity {
         match &self {
             #[cfg(feature = "midi")]

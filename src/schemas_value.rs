@@ -9,16 +9,14 @@ use std::{
     cell::Cell,
     fmt::Display,
     ops::{Deref, DerefMut},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering::Relaxed},
-    },
+    sync::{Arc, atomic::Ordering::Relaxed},
 };
 
 use crate::{
     base_num::BaseIntNumT,
     config::WithSelfSanitize,
     relativity::Relativity,
+    schemas_common::{LastActiveInputIdInfo, WithWritebackShadowing},
     schemas_mapping::{_WithMappingTriggerPredicateEval, MappingTriggerPredicate},
     tfm_exec::TfmExecCtx,
 };
@@ -48,7 +46,7 @@ const XRC_SINK_VALUE_INTERVAL: NumInterval<BaseNumT> = NumInterval {
 
 // --------------------------------------------------------
 
-pub(crate) trait ValueIface:
+pub(crate) trait ValueEndpointIface:
     Clone
     // + crate::schemas_value_port::TfmPolicyDefaultChoice
     + From<ValueTargets>
@@ -58,6 +56,7 @@ pub(crate) trait ValueIface:
     + PartialOrd
     + WithRelativity
     + WithDeviceControlMatcherRef
+    + WithWritebackShadowing<LastActiveInputIdInT = usize, LastActiveInputIdOutT = Option<usize>>
     + WithNumInterval
     + WithNumIntervalSettable
     + WithNumericValue
@@ -71,8 +70,16 @@ pub(crate) trait ValueIface:
     + Traversable
     + TraversableMut
 {
-    fn value_identity(&self) -> String;
     fn value_is_static(&self) -> bool;
+    fn value_identity(&self) -> String;
+
+    #[allow(unused)]
+    fn value_is_src(&self) -> bool;
+    #[allow(unused)]
+    fn value_is_dst(&self) -> bool;
+    #[allow(unused)]
+    fn value_is_xrc(&self) -> bool;
+
     fn value_is_xrc_sink(&self) -> bool;
     fn value_is_void(&self) -> bool;
 }
@@ -265,6 +272,25 @@ pub(crate) struct VariableCfg {
     #[schemars(skip)]
     #[traverse(skip)]
     pub(crate) manual_value_restore_checkpoint: BaseNumT,
+    #[serde(skip)]
+    #[traverse(skip)]
+    last_active_input_info: LastActiveInputIdInfo,
+}
+
+impl WithWritebackShadowing for VariableCfg {
+    type LastActiveInputIdInT = usize;
+    type LastActiveInputIdOutT = usize;
+    fn writeback_shadowing_set_last_active_input_id(&self, active_input_id: Self::LastActiveInputIdInT) {
+        self.last_active_input_info.0.store(active_input_id, Relaxed);
+    }
+
+    fn writeback_shadowing_get_last_active_input_id(&self) -> Self::LastActiveInputIdOutT {
+        self.last_active_input_info.0.load(Relaxed)
+    }
+
+    fn writeback_shadowing_reset(&self) {
+        self.last_active_input_info.0.store(Default::default(), Relaxed);
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -379,6 +405,42 @@ pub(crate) struct VariableRef {
     #[serde(skip)]
     #[serde(default = "dummy_variable")]
     pub(crate) variable: VariableCfg,
+}
+
+impl WithWritebackShadowing for VariableRef {
+    type LastActiveInputIdInT = <VariableCfg as WithWritebackShadowing>::LastActiveInputIdInT;
+    type LastActiveInputIdOutT = <VariableCfg as WithWritebackShadowing>::LastActiveInputIdOutT;
+
+    fn writeback_shadowing_set_last_active_input_id(&self, active_input_id: Self::LastActiveInputIdInT) {
+        self.variable
+            .writeback_shadowing_set_last_active_input_id(active_input_id);
+    }
+
+    fn writeback_shadowing_get_last_active_input_id(&self) -> Self::LastActiveInputIdOutT {
+        self.variable.writeback_shadowing_get_last_active_input_id()
+    }
+
+    fn writeback_shadowing_reset(&self) {
+        self.variable.writeback_shadowing_reset();
+    }
+}
+
+impl WithWritebackShadowing for DeviceControlMatcherRef {
+    type LastActiveInputIdInT = <ControlMatchers as WithWritebackShadowing>::LastActiveInputIdInT;
+    type LastActiveInputIdOutT = <ControlMatchers as WithWritebackShadowing>::LastActiveInputIdOutT;
+
+    fn writeback_shadowing_set_last_active_input_id(&self, active_input_id: Self::LastActiveInputIdInT) {
+        self.control_matcher
+            .writeback_shadowing_set_last_active_input_id(active_input_id);
+    }
+
+    fn writeback_shadowing_get_last_active_input_id(&self) -> Self::LastActiveInputIdOutT {
+        self.control_matcher.writeback_shadowing_get_last_active_input_id()
+    }
+
+    fn writeback_shadowing_reset(&self) {
+        self.control_matcher.writeback_shadowing_reset();
+    }
 }
 
 impl PartialEq for VariableRef {
@@ -546,6 +608,32 @@ pub(crate) fn dummy_control_matcher() -> ControlMatchers {
 pub(crate) enum DynValueRefs {
     DeviceControlMatcher(DeviceControlMatcherRef),
     Variable(VariableRef),
+}
+
+impl WithWritebackShadowing for DynValueRefs {
+    type LastActiveInputIdInT = usize;
+    type LastActiveInputIdOutT = usize;
+
+    fn writeback_shadowing_set_last_active_input_id(&self, active_input_id: Self::LastActiveInputIdInT) {
+        match self {
+            DynValueRefs::DeviceControlMatcher(d) => d.writeback_shadowing_set_last_active_input_id(active_input_id),
+            DynValueRefs::Variable(v) => v.writeback_shadowing_set_last_active_input_id(active_input_id),
+        }
+    }
+
+    fn writeback_shadowing_get_last_active_input_id(&self) -> Self::LastActiveInputIdOutT {
+        match self {
+            DynValueRefs::DeviceControlMatcher(d) => d.writeback_shadowing_get_last_active_input_id(),
+            DynValueRefs::Variable(v) => v.writeback_shadowing_get_last_active_input_id(),
+        }
+    }
+
+    fn writeback_shadowing_reset(&self) {
+        match self {
+            DynValueRefs::DeviceControlMatcher(d) => d.writeback_shadowing_reset(),
+            DynValueRefs::Variable(v) => v.writeback_shadowing_reset(),
+        }
+    }
 }
 
 impl WithDeviceControlMatcherRef for DynValueRefs {
@@ -745,6 +833,20 @@ pub(crate) enum ValueSrcs {
     Dynamic(#[garde(skip)] DynValueRefs),
 }
 
+impl WithWritebackShadowing for ValueSrcs {
+    type LastActiveInputIdInT = usize;
+    type LastActiveInputIdOutT = Option<usize>;
+    fn writeback_shadowing_set_last_active_input_id(&self, _active_input_id: Self::LastActiveInputIdInT) {}
+    fn writeback_shadowing_get_last_active_input_id(&self) -> Self::LastActiveInputIdOutT {
+        None
+    }
+    fn writeback_shadowing_reset(&self) {}
+
+    fn writeback_is_shadowed(&self, _is_base_tick: bool, _active_input_id: Self::LastActiveInputIdInT) -> bool {
+        false
+    }
+}
+
 // impl WithDeviceControlMatcherKey for ValueSrcs {
 //     fn _get_device_control_matcher_key(&self) -> Option<DeviceControlMatcherKey<'_>> {
 //         if let Self::Dynamic(DynValueRefs::DeviceControlMatcher(d)) = self {
@@ -806,7 +908,7 @@ impl WithMappingTriggerPredicateMut for ValueSrcs {
     }
 }
 
-impl ValueIface for ValueSrcs {
+impl ValueEndpointIface for ValueSrcs {
     fn value_identity(&self) -> String {
         match self {
             #[cfg(feature = "gui")]
@@ -830,6 +932,18 @@ impl ValueIface for ValueSrcs {
     }
 
     fn value_is_void(&self) -> bool {
+        false
+    }
+
+    fn value_is_src(&self) -> bool {
+        true
+    }
+
+    fn value_is_dst(&self) -> bool {
+        false
+    }
+
+    fn value_is_xrc(&self) -> bool {
         false
     }
 }
@@ -1115,16 +1229,6 @@ impl ValueSrcs {
         }
     }
 
-    pub(crate) fn _get_base_tick_enabled_flag(&self) -> Option<&AtomicBool> {
-        match self {
-            Self::Static(..) => None,
-            Self::Dynamic(dynamic_value_ref_rt) => match dynamic_value_ref_rt {
-                DynValueRefs::DeviceControlMatcher(d) => Some(d.control_matcher.get_base_tick_enabled_flag()),
-                DynValueRefs::Variable(_) => None,
-            },
-        }
-    }
-
     pub(crate) fn _get_control_matcher(&self) -> Option<&ControlMatchers> {
         match self {
             Self::Static { .. } => None,
@@ -1175,6 +1279,35 @@ impl ValueSrcs {
 pub(crate) enum ValueDsts {
     Dynamic(DynValueRefs),
     Void(Option<bool>),
+}
+
+impl WithWritebackShadowing for ValueDsts {
+    type LastActiveInputIdInT = usize;
+    type LastActiveInputIdOutT = Option<usize>;
+    fn writeback_shadowing_set_last_active_input_id(&self, active_input_id: Self::LastActiveInputIdInT) {
+        match self {
+            ValueDsts::Dynamic(d) => d.writeback_shadowing_set_last_active_input_id(active_input_id),
+            ValueDsts::Void(_) => {}
+        }
+    }
+    fn writeback_shadowing_get_last_active_input_id(&self) -> Self::LastActiveInputIdOutT {
+        match self {
+            ValueDsts::Dynamic(d) => Some(d.writeback_shadowing_get_last_active_input_id()),
+            ValueDsts::Void(_) => None,
+        }
+    }
+    fn writeback_shadowing_reset(&self) {
+        match self {
+            ValueDsts::Dynamic(d) => d.writeback_shadowing_reset(),
+            ValueDsts::Void(_) => {}
+        }
+    }
+    fn writeback_is_shadowed(&self, is_base_tick: bool, active_input_id: Self::LastActiveInputIdInT) -> bool {
+        match self {
+            ValueDsts::Dynamic(d) => d.writeback_is_shadowed(is_base_tick, active_input_id),
+            ValueDsts::Void(_) => false,
+        }
+    }
 }
 
 impl WithLastKnownIO for ValueDsts {
@@ -1252,6 +1385,36 @@ pub(crate) enum ValueXrcs {
     Dynamic(DynValueRefs),
 }
 
+impl WithWritebackShadowing for ValueXrcs {
+    type LastActiveInputIdInT = usize;
+    type LastActiveInputIdOutT = Option<usize>;
+    fn writeback_shadowing_set_last_active_input_id(&self, active_input_id: Self::LastActiveInputIdInT) {
+        match self {
+            ValueXrcs::Dynamic(d) => d.writeback_shadowing_set_last_active_input_id(active_input_id),
+            ValueXrcs::Sink(_) => {}
+        }
+    }
+    fn writeback_shadowing_get_last_active_input_id(&self) -> Self::LastActiveInputIdOutT {
+        match self {
+            ValueXrcs::Dynamic(d) => Some(d.writeback_shadowing_get_last_active_input_id()),
+            ValueXrcs::Sink(_) => None,
+        }
+    }
+    fn writeback_shadowing_reset(&self) {
+        match self {
+            ValueXrcs::Dynamic(d) => d.writeback_shadowing_reset(),
+            ValueXrcs::Sink(_) => {}
+        }
+    }
+
+    fn writeback_is_shadowed(&self, is_base_tick: bool, active_input_id: Self::LastActiveInputIdInT) -> bool {
+        match self {
+            ValueXrcs::Sink(..) => false,
+            ValueXrcs::Dynamic(d) => d.writeback_is_shadowed(is_base_tick, active_input_id),
+        }
+    }
+}
+
 impl WithLastKnownIO for ValueXrcs {
     type LastKnownIOValueT = BaseNumT;
 
@@ -1307,7 +1470,7 @@ impl Default for ValueXrcs {
     }
 }
 
-impl ValueIface for ValueXrcs {
+impl ValueEndpointIface for ValueXrcs {
     fn value_is_xrc_sink(&self) -> bool {
         matches!(self, Self::Sink(..))
     }
@@ -1325,6 +1488,18 @@ impl ValueIface for ValueXrcs {
 
     fn value_is_void(&self) -> bool {
         false
+    }
+
+    fn value_is_src(&self) -> bool {
+        true /* is also a source */
+    }
+
+    fn value_is_dst(&self) -> bool {
+        true /* is also a destination */
+    }
+
+    fn value_is_xrc(&self) -> bool {
+        true
     }
 }
 
@@ -1407,7 +1582,7 @@ impl From<ValueXrcs> for ValueSrcs {
 //     }
 // }
 
-impl ValueIface for ValueDsts {
+impl ValueEndpointIface for ValueDsts {
     fn value_is_xrc_sink(&self) -> bool {
         false
     }
@@ -1432,6 +1607,18 @@ impl ValueIface for ValueDsts {
 
     fn value_is_void(&self) -> bool {
         matches!(self, Self::Void(..))
+    }
+
+    fn value_is_src(&self) -> bool {
+        false
+    }
+
+    fn value_is_dst(&self) -> bool {
+        true
+    }
+
+    fn value_is_xrc(&self) -> bool {
+        false
     }
 }
 
@@ -1485,14 +1672,6 @@ impl ValueDsts {
     #[allow(unused)]
     pub(crate) fn is_static(&self) -> bool {
         matches!(self, Self::Void(..))
-    }
-
-    pub(crate) fn get_base_tick_enabled_flag(&self) -> Option<&AtomicBool> {
-        if let ValueDsts::Dynamic(DynValueRefs::DeviceControlMatcher(d)) = self {
-            Some(d.control_matcher.get_base_tick_enabled_flag())
-        } else {
-            None
-        }
     }
 
     pub(crate) fn _get_id(&self) -> Option<ObjId> {

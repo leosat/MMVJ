@@ -12,10 +12,10 @@ use crate::mapping::MappingEngineCmd;
 use crate::num_interval::NumIntervalValue;
 use crate::relativity::Relativity;
 
-use crate::schemas_common::WithRuntimeId;
+use crate::schemas_common::{WithRuntimeId, WithWritebackShadowing};
 use crate::schemas_mapping::{_SanPolicyBool, MappingTriggerPredicate, WithMappingTriggerPredicateMut};
 use crate::schemas_value::{AutoOrManual, ValueXrcs, WithNumIntervalSettable};
-use crate::schemas_value::{ValueIface, WithNumericValueSettable};
+use crate::schemas_value::{ValueEndpointIface, WithNumericValueSettable};
 
 use crate::schemas_value_port::{
     PortRemapPolicy, PortSanPolicy, SanPolicyNone, SanPolicyUseFromPortInner, TfmPolicyDefaultChoice, TfmPolicyIface,
@@ -187,7 +187,7 @@ where
     RemapT: PortRemapPolicy<PortInnerT::ValueT>,
     TfmT: TfmPolicyIface,
     SanPolicyT: PortSanPolicy<PortInnerT> + GuiSanInfo<PortInnerT>,
-    PortInnerT: ValueIface + DrawEgui<'s, In = GuiInValue<'s>, Out = Option<GuiCmd>> + TfmPolicyDefaultChoice,
+    PortInnerT: ValueEndpointIface + DrawEgui<'s, In = GuiInValue<'s>, Out = Option<GuiCmd>> + TfmPolicyDefaultChoice,
     NumInterval<<PortInnerT as WithNumericValue>::ValueT>:
         DrawEgui<'s, In = GuiInInterval<'s, <PortInnerT as WithNumericValue>::ValueT>, Out = bool>,
     BaseNumT: From<<PortInnerT as WithNumericValue>::ValueT>,
@@ -264,7 +264,7 @@ where
     SanPolicyT: GuiSanInfo<<PortT as ValuePortIface>::InnerT>,
     <PortT as WithLastKnownIO>::LastKnownIOValueT: std::fmt::Display,
     <PortT as ValuePortIface>::InnerT: WithLastKnownIO<LastKnownIOValueT = BaseNumT>
-        + ValueIface
+        + ValueEndpointIface
         + DrawEgui<'s, In = GuiInValue<'s>, Out = Option<GuiCmd>>
         + for<'r> WithMappingTriggerPredicateMut<PredicateMutT<'r> = Option<&'r mut MappingTriggerPredicate>>,
     <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT: eframe::emath::Numeric + From<BaseNumT>,
@@ -285,6 +285,16 @@ where
             }
 
             gui_in.set_value_choice_ctx(None);
+
+            if port.port_inner_ref().value_is_dst() && port.port_inner_ref().writeback_is_shadowed(true, *port.get_id())
+            {
+                ui.label(
+                    egui::RichText::new(egui_phosphor::regular::X_CIRCLE)
+                        .size(18.0)
+                        .color(egui::Color32::RED),
+                )
+                .on_hover_text("Writeback is shadowed on base tick due to concurrent active input");
+            }
 
             if port.port_inner_ref().value_is_static() {
                 *gui_out_mut = ui.horizontal(|ui| port.port_inner_mut().draw_mut(gui_in, ui)).inner;
@@ -501,7 +511,7 @@ pub(crate) fn draw_egui_for_a_value<'s, ValueT>(
 ) -> Option<GuiCmd>
 where
     ValueT: 's,
-    ValueT: ValueIface + From<ValueTargets>,
+    ValueT: ValueEndpointIface + From<ValueTargets>,
     ValueT: WithMappingTriggerPredicateMut<PredicateMutT<'s> = Option<&'s mut MappingTriggerPredicate>>,
     NumInterval<<ValueT as WithNumericValue>::ValueT>:
         DrawEgui<'s, Out = bool, In = GuiInInterval<'s, <ValueT as WithNumericValue>::ValueT>>,

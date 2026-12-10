@@ -14,10 +14,7 @@ use crate::schemas_common::WithRuntimeId;
 use crate::schemas_mapping::{Mapping, MappingTriggerPredicate};
 use crate::schemas_transform::TfmCfgDuplicateTreeWithNewState;
 use crate::schemas_transform::{TfmSeqCfg, TfmStepCfg};
-use crate::schemas_value::{DynValueRefs, ValueDsts};
-use crate::schemas_value_port::ValuePortIface;
 use std::any::Any;
-use std::sync::atomic::Ordering::Relaxed;
 
 use egui::epaint::CornerRadiusF32;
 use egui::scroll_area::ScrollSource;
@@ -85,64 +82,56 @@ impl<'s> DrawEgui<'s> for Mapping {
                     };
 
                     ui.separator();
-
-                    ui.collapsing("Autorun", |ui| {
-                        ui.horizontal(|ui| {
-                            if self.autorun
-                                .draw_mut("Run on base tick (including when no user input)", ui).is_some() {
-                                *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouterBaseTickOnly));
-                            }
-                            ui.separator();
-                            if *self.autorun {
-                                let shadowing_hint = "Running on base tick can be automatically shadowed (temporarily disabled) \
-                                    if another mapping having same main destination but not requiring base tick gets user input. \
-                                    This allows such mappings being configured for the same destination and be used alternatively in sequence. \
-                                    NB: current implementation is limited to above scenario only and applies to main mapping destination port."
-                                    /* TODO: shadowing. When fully supported this will work for any destination mentioned in a mapping.*/;
-                                ui.label("Shadowing: ").on_hover_text(shadowing_hint);
-                                #[allow(clippy::single_match)]
-                                match &self.dst.port_inner_ref() {
-                                    ValueDsts::Dynamic(DynValueRefs::DeviceControlMatcher(d)) =>
-                                    if d.control_matcher.get_base_tick_enabled_flag().load(Relaxed) {
-                                        ui.label("not shadowed").on_hover_text(shadowing_hint);
-                                    } else { ui.label("shadowed").on_hover_text(shadowing_hint); },
-                                    _ => { ui.label("unapplicable").on_hover_text(shadowing_hint); },
-                                }
-                            }
-                        });
-                    });
-
-                    // ui.horizontal(|ui| {
-                    // });
+                    ui.horizontal(|ui| {
+                        if self.autorun.draw_mut("run on base tick", ui).is_some() {
+                            *gui_out_mut =
+                                Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouterBaseTickOnly));
+                        }
+                    })
+                    .response
+                    .on_hover_text("e.g. when no user input");
                 });
                 ui.separator();
                 // ----------------------------------
                 ui.horizontal(|ui| {
-                    self.src.draw_mut(GuiInValue::Edit(GuiInValueEditParams {
-                        allow_interval_edit: true,
-                        slider_log_scale: false,
-                        name: "Choose main mapping source",
-                        choice_case: ValueUsageContext::MappingSrc.into(),
-                        gui_common_ctx: &gui_in_common,
-                    }), ui).inspect(|out| *gui_out_mut = Some(out.clone()));
+                    self.src
+                        .draw_mut(
+                            GuiInValue::Edit(GuiInValueEditParams {
+                                allow_interval_edit: true,
+                                slider_log_scale: false,
+                                name: "Choose main mapping source",
+                                choice_case: ValueUsageContext::MappingSrc.into(),
+                                gui_common_ctx: &gui_in_common,
+                            }),
+                            ui,
+                        )
+                        .inspect(|out| *gui_out_mut = Some(out.clone()));
                 });
                 if let Ok(srcs) = collect_and_cache_dyn_srcs(ui, &self.transformation).try_lock()
-                    && !srcs.is_empty() {
+                    && !srcs.is_empty()
+                {
                     ui.separator();
                     draw_dyn_value_refs_list(ui, srcs.as_slice(), "in-pipeline dynamic sources");
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
-                    self.dst.draw_mut(GuiInValue::Edit(GuiInValueEditParams {
-                        allow_interval_edit: true,
-                        slider_log_scale: false,
-                        name: "Choose main mapping destination",
-                        choice_case: ValueUsageContext::MappingDst.into(),
-                        gui_common_ctx: &gui_in_common,
-                    }), ui).inspect(|out| *gui_out_mut = Some(out.clone()));
+                    self.dst
+                        .draw_mut(
+                            GuiInValue::Edit(GuiInValueEditParams {
+                                allow_interval_edit: true,
+                                slider_log_scale: false,
+                                name: "Choose main mapping destination",
+                                choice_case: ValueUsageContext::MappingDst.into(),
+                                gui_common_ctx: &gui_in_common,
+                            }),
+                            ui,
+                        )
+                        .inspect(|out| *gui_out_mut = Some(out.clone()));
                 });
                 let dsts = collect_and_cache_dyn_dsts(ui, &self.transformation);
-                if let Ok(dsts) = dsts.try_lock() && !dsts.is_empty() {
+                if let Ok(dsts) = dsts.try_lock()
+                    && !dsts.is_empty()
+                {
                     ui.separator();
                     draw_dyn_value_refs_list(ui, &dsts, "in-pipeline dynamic destinations");
                 }

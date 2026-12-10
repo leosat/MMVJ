@@ -1155,7 +1155,6 @@ where
         if gui_out.is_some() {
             *self = self.clone().make_manual();
         }
-        ui.separator();
         if self.is_manual() {
             if ui.button("reset to auto").clicked() {
                 *self = self.clone().make_auto();

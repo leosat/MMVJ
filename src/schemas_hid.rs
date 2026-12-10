@@ -9,9 +9,9 @@ use crate::{
     num_interval::NumInterval,
     schemas_cfg::DescriptionCfg,
     schemas_common::{
-        BaseTickEnabledFlag, ControlCfgCommonIface, DeviceCfgCommonIface, EnabledFlagCfg,
-        MarkedAsFromPredefinedControl, ObjId, WithRuntimeId, deserialize_device_controls, deserialize_lenient_int,
-        deserialize_lenient_int_range, is_false, is_none_or_default,
+        ControlCfgCommonIface, DeviceCfgCommonIface, EnabledFlagCfg, LastActiveInputIdInfo,
+        MarkedAsFromPredefinedControl, ObjId, WithRuntimeId, WithWritebackShadowing, deserialize_device_controls,
+        deserialize_lenient_int, deserialize_lenient_int_range, is_false, is_none_or_default,
     },
     schemas_predefined::HidControlPredefined,
     schemas_value::{
@@ -466,7 +466,7 @@ impl HidDeviceCfg {
                             properties: Default::default(),
                             initial_value: 0,
                             id: Default::default(),
-                            base_tick_enabled: Default::default(),
+                            last_active_input_info: Default::default(),
                             last_known_io_value: Default::default(),
                             from_predefined: Default::default(),
                             _dst_refs_count: Default::default(),
@@ -815,7 +815,7 @@ pub(crate) struct HidControlMatcherCfg {
     pub(crate) id: ObjId,
     #[serde(skip)]
     #[traverse(skip)]
-    pub(crate) base_tick_enabled: BaseTickEnabledFlag,
+    last_active_input_info: LastActiveInputIdInfo,
     #[serde(skip)]
     #[traverse(skip)]
     last_known_io_value: Arc<CachePadded<BaseAtomicIntNumT>>,
@@ -825,6 +825,22 @@ pub(crate) struct HidControlMatcherCfg {
     #[serde(skip)]
     #[traverse(skip)]
     _dst_refs_count: Arc<CachePadded<AtomicUsize>>,
+}
+
+impl WithWritebackShadowing for HidControlMatcherCfg {
+    type LastActiveInputIdInT = usize;
+    type LastActiveInputIdOutT = usize;
+    fn writeback_shadowing_set_last_active_input_id(&self, mapping_id: usize) {
+        self.last_active_input_info.0.store(mapping_id, Relaxed);
+    }
+
+    fn writeback_shadowing_get_last_active_input_id(&self) -> usize {
+        self.last_active_input_info.0.load(Relaxed)
+    }
+
+    fn writeback_shadowing_reset(&self) {
+        self.last_active_input_info.0.store(Default::default(), Relaxed);
+    }
 }
 
 impl HidControlMatcherCfg {
@@ -877,7 +893,7 @@ impl From<HidControlPredefined> for HidControlMatcherCfg {
             properties: predef.properties,
             initial_value: predef.initial_value,
             id: Default::default(),
-            base_tick_enabled: Default::default(),
+            last_active_input_info: Default::default(),
             last_known_io_value: Arc::new(CachePadded::new(BaseAtomicIntNumT::from(predef.initial_value))),
             _dst_refs_count: Default::default(),
             current_value: Default::default(),

@@ -20,7 +20,6 @@ use crate::schemas_mapping::Mapping;
 use crate::schemas_midi::MidiMatcherCfg;
 use crate::schemas_transform::{DynValFilter, collect_dynamic_value_matchers};
 use crate::schemas_value::TfmValueData;
-use crate::schemas_value::ValueIface;
 use crate::schemas_value::ValueSrcs;
 use crate::schemas_value::WithNumericValue;
 use crate::schemas_value::{
@@ -675,27 +674,6 @@ impl<
         self.rel_ctls = rel_ctls;
     }
 
-    // TODO: base tick shadowing.
-    fn set_base_tick_enabled_on_device_control_for_mapping(mapping: &Mapping, debug: DebugLevel) {
-        if let Some(flag) = mapping.dst.port_inner_ref().get_base_tick_enabled_flag()
-            && let Ok(prev) = flag.compare_exchange(
-                !*mapping.autorun,
-                *mapping.autorun,
-                // Yes, both relaxed because active mapping will retrigger this, no need for stronger.
-                Relaxed,
-                Relaxed,
-            )
-            && debug.is_on()
-        {
-            debug!(
-                "Base-tick update for {}: {} -> {}",
-                mapping.dst.port_inner_ref().value_identity(),
-                prev,
-                mapping.autorun
-            );
-        }
-    }
-
     #[cfg(feature = "midi")]
     #[must_use]
     fn on_midi_event(&mut self, event: MidiDeviceEvent) -> bool {
@@ -779,15 +757,6 @@ impl<
         for mapping_idx in sched_queues.mappings_by_ctx_ref(sched_ctx) {
             let mapping = &cfg.mappings[*mapping_idx];
 
-            if sched_ctx.is_base() {
-                // TODO: base tick shadowing.
-                if let Some(flag) = mapping.dst.port_inner_ref().get_base_tick_enabled_flag()
-                    && !flag.load(Relaxed)
-                {
-                    continue;
-                }
-            }
-
             exe_ctx.current_mapping_src = Some(mapping.src.port_inner_ref());
             exe_ctx.current_mapping_dst = Some(mapping.dst.port_inner_ref());
 
@@ -805,8 +774,6 @@ impl<
                 },
                 &exe_ctx,
             );
-
-            Self::set_base_tick_enabled_on_device_control_for_mapping(mapping, exe_ctx.debug);
 
             if branches::unlikely(
                 (exe_ctx.debug.is_on() && !exe_ctx.is_base_tick())

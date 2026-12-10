@@ -51,7 +51,7 @@ use traversable::TraversableMut;
 
 // =================================================
 fn is_value_port_to_xrc_sink(port: &impl ValuePortIface) -> bool {
-    use crate::schemas_value::ValueIface;
+    use crate::schemas_value::ValueEndpointIface;
     port.port_inner_ref().value_is_xrc_sink()
 }
 
