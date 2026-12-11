@@ -351,6 +351,7 @@ impl HidDevice {
                 evdev_builder = evdev_builder
                     .with_absolute_axis(&UinputAbsSetup::new(
                         evdev::AbsoluteAxisCode(ctl_cfg.r#type.into()),
+                        #[allow(clippy::unnecessary_cast)]
                         AbsInfo::new(
                             ctl_cfg.range.clamp(ctl_cfg.initial_value) as i32,
                             ctl_cfg.range.from() as i32,
@@ -603,7 +604,7 @@ impl HidDevice {
         let (tx1, rx1) = tokio::sync::mpsc::channel::<DeviceThreadCmd>(MAX_DEVICE_EVENT_QUEUE_DEPTH);
         let (tx2, rx2) = tokio::sync::mpsc::channel::<DeviceThreadCmd>(MAX_DEVICE_EVENT_QUEUE_DEPTH);
         let cancellation_token = CancellationToken::new();
-        let opened_device_id = device_id.unwrap_or(ObjId::new_next());
+        let opened_device_id = device_id.unwrap_or_default();
 
         let classification = platform_device.get_classification();
 
@@ -775,14 +776,10 @@ impl HidDevice {
     }
 }
 
+#[allow(clippy::unnecessary_cast)]
 pub(crate) fn control_value_to_evdev_event(control_type: MappedCtls, control_value: BaseIntNumT) -> InputEvent {
     if control_type.is_button() || control_type.is_key() {
-        InputEvent::new(
-            evdev::EventType::KEY.0,
-            control_type.into(),
-            control_value as i32, // if control_value == 0.0 { 0 } else { 1 }, // We may map arbitrary floating point values to button and
-                                  //                                           // we count any non-zero one as "button on", that is value 1.
-        )
+        InputEvent::new(evdev::EventType::KEY.0, control_type.into(), control_value as i32)
     } else if control_type.is_absolute() {
         InputEvent::new(evdev::EventType::ABSOLUTE.0, control_type.into(), control_value as i32)
     } else if control_type.is_relative() {

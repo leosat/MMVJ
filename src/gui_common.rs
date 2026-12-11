@@ -411,7 +411,7 @@ pub(crate) fn clear_dynamic_targets_cache(ui: &mut egui::Ui) {
     })
 }
 
-pub(crate) fn collect_and_cache_dyn_srcs<'q>(ui: &egui::Ui, obj: &impl Traversable) -> Arc<Mutex<Vec<DynValueRefs>>> {
+pub(crate) fn collect_and_cache_dyn_srcs(ui: &egui::Ui, obj: &impl Traversable) -> Arc<Mutex<Vec<DynValueRefs>>> {
     ui.data_mut(|d| {
         get_or_create_dynamic_targets_cache(d)
             .entry(egui::Id::unique(obj as *const _).with("dynamic srcs"))
@@ -422,7 +422,7 @@ pub(crate) fn collect_and_cache_dyn_srcs<'q>(ui: &egui::Ui, obj: &impl Traversab
     })
 }
 
-pub(crate) fn collect_and_cache_dyn_dsts<'q>(ui: &egui::Ui, obj: &impl Traversable) -> Arc<Mutex<Vec<DynValueRefs>>> {
+pub(crate) fn collect_and_cache_dyn_dsts(ui: &egui::Ui, obj: &impl Traversable) -> Arc<Mutex<Vec<DynValueRefs>>> {
     ui.data_mut(|d| {
         get_or_create_dynamic_targets_cache(d)
             .entry(egui::Id::unique(obj as *const _).with("dynamic dsts"))

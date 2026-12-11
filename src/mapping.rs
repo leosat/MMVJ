@@ -831,6 +831,7 @@ impl<
         }
     }
 
+    #[allow(clippy::unnecessary_cast)]
     async fn emergency_throttling(
         &self,
         mut last_throttle_at_events_count: usize,
@@ -866,7 +867,6 @@ impl<
             );
             log::warn!("{msg}");
             println!("{msg}");
-            #[allow(clippy::unnecessary_cast)]
             if events_count.wrapping_sub(last_throttle_at_events_count)
                 > EMERGENCY_THROTTLE_TIMEOUT_RESET_AFTER_PROCESSED_EVENTS_NUM
             {

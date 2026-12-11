@@ -1318,7 +1318,7 @@ impl GuiMain {
 
         ui.separator();
 
-        Self::draw_devices_editor(
+        if let Some(out) = Self::draw_devices_editor(
             &mut self.cfg.devices.midi,
             self.avail_dev_info_cache.midi(&self.midi_mgr),
             &mut self.transient_states_device_key_edit,
@@ -1329,8 +1329,9 @@ impl GuiMain {
             |_: &str| -> MidiMatcherCfg { MidiMatcherCfg::default() } as fn(&str) -> MidiMatcherCfg,
             |_: &MidiMatcherCfg| -> bool { true } as fn(&MidiMatcherCfg) -> bool,
             ui,
-        )
-        .map(|out| self.submit_post_draw_cmd(out));
+        ) {
+            self.submit_post_draw_cmd(out);
+        };
     }
 
     pub(crate) fn draw_available_devices<AvailDevIterT, AvailDevIterItemT, AvailDevIterItemDerefTargetT>(
