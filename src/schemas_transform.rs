@@ -57,7 +57,7 @@ fn is_value_port_to_xrc_sink(port: &impl ValuePortIface) -> bool {
 
 // =================================================
 const fn default_ff_gain() -> ValueSrcs {
-    make_static_value_src(1.0, NumInterval { from: 0.0, to: 3.0 })
+    make_static_value_src(1.0, UNIT_INTERVAL)
 }
 
 pub(crate) const fn default_1euro_beta() -> ValueSrcs {

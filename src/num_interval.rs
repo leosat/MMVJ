@@ -660,8 +660,12 @@ impl<T: NumIntervalValue> NumInterval<T> {
 macro_rules! interval_grow_to_fit {
     ( $interval:ident, $value:ident) => {{
         let mut tmp = $interval.clone();
-        tmp.from = tmp.from.min($value);
-        tmp.to = tmp.to.max($value);
+        if $value < tmp.from {
+            tmp.from = $value;
+        }
+        if $value > tmp.to {
+            tmp.to = $value;
+        }
         tmp
     }};
 }

@@ -13,7 +13,7 @@ use crate::num_interval::NumIntervalValue;
 use crate::relativity::Relativity;
 
 use crate::schemas_common::{WithRuntimeId, WithWritebackShadowing};
-use crate::schemas_mapping::{_SanPolicyBool, MappingTriggerPredicate, WithMappingTriggerPredicateMut};
+use crate::schemas_mapping::{MappingTriggerPredicate, WithMappingTriggerPredicateMut};
 use crate::schemas_value::{AutoOrManual, ValueXrcs, WithNumIntervalSettable};
 use crate::schemas_value::{ValueEndpointIface, WithNumericValueSettable};
 
@@ -227,14 +227,6 @@ trait GuiSanInfo<T: WithNumericValueSanitizerStatic> {
     fn draw_san_info<PortInnerT: WithNumericValueSanitizerStatic>(ui: &mut egui::Ui);
 }
 
-impl<T: WithNumericValueSanitizerStatic> GuiSanInfo<T> for _SanPolicyBool {
-    fn draw_san_info<PortInnerT: WithNumericValueSanitizerStatic>(ui: &mut egui::Ui) {
-        ui.separator();
-        ui.label("(bool)")
-            .on_hover_text(PortInnerT::get_value_sanitizer_policy_doc_str());
-    }
-}
-
 impl<T: WithNumericValueSanitizerStatic> GuiSanInfo<T> for SanPolicyUseFromPortInner {
     fn draw_san_info<PortInnerT: WithNumericValueSanitizerStatic>(ui: &mut egui::Ui) {
         ui.separator();
@@ -286,16 +278,39 @@ where
 
             gui_in.set_value_choice_ctx(None);
 
-            if port.port_inner_ref().value_is_static() {
-                *gui_out_mut = ui.horizontal(|ui| port.port_inner_mut().draw_mut(gui_in, ui)).inner;
-
-                let default_interval = port.port_get_default_interval_from_inner().cast().unwrap();
-                if default_interval != port.port_inner_ref().get_interval()
-                    && ui.button(format!("reset to {default_interval}",)).clicked()
-                {
-                    port.port_inner_mut().set_interval(default_interval);
-                    *gui_out_mut = Some(GuiCmd::ConfigChangeSimple);
+            let draw_interval_reset_ui = |port: &mut PortT, ui: &mut egui::Ui| -> Option<GuiCmd> {
+                if port.port_user_defined_remapping_allowed() || port.port_get_remap_interval().is_none() {
+                    let interval = port
+                        .port_get_remap_interval()
+                        .unwrap_or(port.port_inner_ref().get_interval());
+                    let default_inner_interval = port.port_get_default_interval_from_inner().cast().unwrap();
+                    if interval == default_inner_interval {
+                        ui.label("(default range)");
+                    } else if ui
+                        .button(egui_phosphor::regular::ARROW_COUNTER_CLOCKWISE)
+                        .on_hover_text(format!("reset to {default_inner_interval}"))
+                        .clicked()
+                    {
+                        if port.port_inner_ref().value_is_static() && port.port_inner_ref().value_is_src() {
+                            port.port_inner_mut().set_interval(default_inner_interval);
+                        } else {
+                            port.port_set_remap_interval(default_inner_interval);
+                        }
+                        return Some(GuiCmd::ConfigChangeSimple);
+                    }
                 }
+                return None;
+            };
+
+            if port.port_inner_ref().value_is_static() {
+                SanPolicyT::draw_san_info::<<PortT as ValuePortIface>::InnerT>(ui);
+                ui.separator();
+                if let Some(out) = port.port_inner_mut().draw_mut(gui_in, ui) {
+                    gui_out_mut.replace(out);
+                }
+                if let Some(out) = draw_interval_reset_ui(port, ui) {
+                    gui_out_mut.replace(out);
+                };
             } else {
                 // --------------------------
                 if port.get_device_control_matcher_ref().is_some() // TODO: variables are not yet driving mappings.
@@ -337,12 +352,11 @@ where
                         }
                     }
 
+                    ui.separator();
                     ui.horizontal(|ui| {
                         if let Some(mut remap_to) = port.port_get_remap_interval() {
-                            ui.separator();
                             if port.port_user_defined_remapping_allowed() {
-                                ui.label("remap: ");
-
+                                ui.label("Remap: ");
                                 if remap_to.draw_mut(
                                     GuiInInterval::Edit {
                                         max_range: <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT::MIN
@@ -358,11 +372,9 @@ where
                                     *gui_out_mut = Some(GuiCmd::ConfigChangeSimple);
                                 };
 
-                                if remap_to == port.port_get_default_interval_from_inner() {
-                                    ui.label("(=default range)");
-                                } else {
-                                    ui.label("(overridden range)");
-                                }
+                                if let Some(out) = draw_interval_reset_ui(port, ui) {
+                                    gui_out_mut.replace(out);
+                                };
 
                                 if ui
                                     .button(egui::RichText::new(egui_phosphor::bold::TRASH).size(14.0))
@@ -440,7 +452,6 @@ where
                 if port.port_transformation_ref().is_none() && port.port_get_remap_interval().is_none() {
                     SanPolicyT::draw_san_info::<<PortT as ValuePortIface>::InnerT>(ui);
                     draw_value_port_editor(ui, port);
-                    ui.separator();
                     draw_clipping_indicator(ui, port);
                     draw_shadowing_info(ui, port);
                 } else {
@@ -487,9 +498,7 @@ where
                     ui.separator();
                     port.port_get_interval().draw_mut(GuiInInterval::Display, ui);
 
-                    ui.separator();
                     draw_clipping_indicator(ui, port);
-
                     draw_shadowing_info(ui, port);
                 }
             }
@@ -565,7 +574,7 @@ where
                     },
                     ui,
                 ) {
-                    this.set_interval(interval);
+                    this.set_interval_manual(interval);
                     changed = true;
                 }
                 ui.label("]");

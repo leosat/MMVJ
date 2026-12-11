@@ -772,7 +772,7 @@ impl<'s> DrawEgui<'s> for IntegrateCfg {
             ui.label("Accumulator(");
             if let Some(out) = self.accumulator.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
-                    allow_interval_edit: false,
+                    allow_interval_edit: self.accumulator.port_user_defined_remapping_allowed(),
                     slider_log_scale: false,
                     name: "Accumulator",
                     choice_case: ValueUsageContext::TfmStepAuxXrc.into(),
@@ -879,7 +879,7 @@ impl<'s> DrawEgui<'s> for EmaCfg {
             ui.label(param_name).on_hover_text(self.tau_doc_str());
             gui_out = self.tau.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
-                    allow_interval_edit: true,
+                    allow_interval_edit: self.tau.port_user_defined_remapping_allowed(),
                     slider_log_scale: true,
                     name: param_name,
                     choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
@@ -1062,7 +1062,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
                         GuiInValue::Edit(GuiInValueEditParams {
                             name: "Operand source",
                             choice_case: Some(ValueUsageContext::TfmStepAuxSrc),
-                            allow_interval_edit: true,
+                            allow_interval_edit: src.port_user_defined_remapping_allowed(),
                             slider_log_scale: false,
                             gui_common_ctx: &gui_in.1,
                         }),
@@ -1185,7 +1185,7 @@ impl<'s> DrawEgui<'s> for VelocityToDisplacementCfg {
                 GuiInValue::Edit(GuiInValueEditParams {
                     name: "Scalar",
                     choice_case: Some(ValueUsageContext::TfmStepAuxSrc),
-                    allow_interval_edit: true,
+                    allow_interval_edit: self.multiplier.port_user_defined_remapping_allowed(),
                     slider_log_scale: false,
                     gui_common_ctx: &gui_in,
                 }),
@@ -1225,7 +1225,7 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
             ui.separator();
             *gui_out_mut = self.min_cutoff_hz.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
-                    allow_interval_edit: true,
+                    allow_interval_edit: self.min_cutoff_hz.port_user_defined_remapping_allowed(),
                     slider_log_scale: true,
                     name: param_name,
                     choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
@@ -1242,7 +1242,7 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
             ui.separator();
             if let Some(out) = self.beta.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
-                    allow_interval_edit: true,
+                    allow_interval_edit: self.beta.port_user_defined_remapping_allowed(),
                     slider_log_scale: true,
                     name: param_name,
                     choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
@@ -1261,7 +1261,7 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
             ui.separator();
             if let Some(out) = self.d_cutoff_hz.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
-                    allow_interval_edit: true,
+                    allow_interval_edit: self.d_cutoff_hz.port_user_defined_remapping_allowed(),
                     slider_log_scale: true,
                     name: param_name,
                     choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
@@ -1322,7 +1322,7 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
             ui.horizontal(|ui| {
                 if let Some(out) = custom_src.draw_mut(
                     GuiInValue::Edit(GuiInValueEditParams {
-                        allow_interval_edit: false,
+                        allow_interval_edit: custom_src.port_user_defined_remapping_allowed(),
                         slider_log_scale: false,
                         name: "Custom force feedback source",
                         choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
@@ -1358,7 +1358,7 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
             ui.label("Gain");
             if let Some(out) = self.gain.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
-                    allow_interval_edit: false,
+                    allow_interval_edit: self.gain.port_user_defined_remapping_allowed(),
                     slider_log_scale: false,
                     name: "FFB gain",
                     choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
@@ -1406,7 +1406,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
             ui.label(param_name).on_hover_text(self.in_gain_doc_str());
             if let Some(out) = self.in_gain.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
-                    allow_interval_edit: false,
+                    allow_interval_edit: self.in_gain.port_user_defined_remapping_allowed(),
                     slider_log_scale: false,
                     name: param_name,
                     choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
@@ -1425,7 +1425,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
             ui.horizontal(|ui| {
                 if let Some(out) = self.accumulator.draw_mut(
                     GuiInValue::Edit(GuiInValueEditParams {
-                        allow_interval_edit: false,
+                        allow_interval_edit: self.accumulator.port_user_defined_remapping_allowed(),
                         slider_log_scale: false,
                         name: "Accumulator",
                         choice_case: ValueUsageContext::TfmStepAuxXrc.into(),
@@ -1461,7 +1461,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
             ui.horizontal(|ui| {
                 if let Some(out) = self.hold_factor.draw_mut(
                     GuiInValue::Edit(GuiInValueEditParams {
-                        allow_interval_edit: false,
+                        allow_interval_edit: self.hold_factor.port_user_defined_remapping_allowed(),
                         slider_log_scale: false,
                         name: "Choose hold factor source",
                         choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
@@ -1485,7 +1485,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
                 .horizontal(|ui| {
                     self.auto_center_halflife.draw_mut(
                         GuiInValue::Edit(GuiInValueEditParams {
-                            allow_interval_edit: true,
+                            allow_interval_edit: self.auto_center_halflife.port_user_defined_remapping_allowed(),
                             slider_log_scale: false,
                             name: param_name,
                             choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
@@ -1508,7 +1508,9 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
                     .on_hover_text(Self::auto_center_along_force_feedback_doc_str_static());
                 if let Some(out) = self.auto_center_along_force_feedback.draw_mut(
                     GuiInValue::Edit(GuiInValueEditParams {
-                        allow_interval_edit: false,
+                        allow_interval_edit: self
+                            .auto_center_along_force_feedback
+                            .port_user_defined_remapping_allowed(),
                         slider_log_scale: false,
                         name: param_name,
                         choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
@@ -1771,7 +1773,8 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                                             GuiInValue::Edit(GuiInValueEditParams {
                                                                 name: &window_title,
                                                                 choice_case: ValueUsageContext::TfmStepAuxSrc.into(),
-                                                                allow_interval_edit: true,
+                                                                allow_interval_edit: src
+                                                                    .port_user_defined_remapping_allowed(),
                                                                 slider_log_scale: false,
                                                                 gui_common_ctx: &gui_in.1,
                                                             }),
@@ -1788,7 +1791,8 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                                             GuiInValue::Edit(GuiInValueEditParams {
                                                                 name: &window_title,
                                                                 choice_case: ValueUsageContext::TfmStepAuxDst.into(),
-                                                                allow_interval_edit: true,
+                                                                allow_interval_edit: dst
+                                                                    .port_user_defined_remapping_allowed(),
                                                                 slider_log_scale: false,
                                                                 gui_common_ctx: &gui_in.1,
                                                             }),

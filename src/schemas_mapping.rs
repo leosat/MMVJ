@@ -15,7 +15,6 @@ use crate::schemas_value::ValueEndpointIface;
 use crate::schemas_value::ValueSrcs;
 use crate::schemas_value::WithLastKnownIO;
 use crate::schemas_value::WithLastKnownIOSettable;
-use crate::schemas_value_port::PortSanPolicy;
 use crate::schemas_value_port::RemapPolicyNone;
 use crate::schemas_value_port::SanPolicyNone;
 use crate::schemas_value_port::TfmPolicyDisabled;
@@ -25,7 +24,7 @@ use crate::tfm_exec::TfmExecCtx;
 use crate::tfm_exec::WithTfmExec;
 use crossbeam_utils::CachePadded;
 use garde::Validate;
-use num_traits::{One, Zero};
+use num_traits::Zero;
 use serde::{Deserialize, Serialize};
 use std::ops::Not;
 use std::sync::Arc;
@@ -472,27 +471,6 @@ impl WithRuntimeId for Mapping {
 
     fn assign_new_id(&mut self) {
         self.id = Default::default()
-    }
-}
-
-// ------------------------------------------------
-#[derive(Debug, PartialOrd, PartialEq, Copy, Clone)]
-pub(crate) struct _SanPolicyBool;
-impl<SanProviderT> PortSanPolicy<SanProviderT> for _SanPolicyBool {
-    fn san_policy_doc_str() -> &'static str {
-        "Any non-zero value is converted to 1"
-    }
-
-    fn san_policy_sanitize_numeric_value(value: SanProviderT::ValueT) -> SanProviderT::ValueT
-    where
-        SanProviderT: crate::schemas_value_port::WithNumericValueSanitizerStatic,
-        SanProviderT::ValueT: num_traits::Num,
-    {
-        if value.is_zero() {
-            value
-        } else {
-            SanProviderT::ValueT::one()
-        }
     }
 }
 

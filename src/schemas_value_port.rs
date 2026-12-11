@@ -221,6 +221,9 @@ pub(crate) trait PortSanPolicy<SanProviderT>:
     fn san_policy_sanitize_numeric_value(value: SanProviderT::ValueT) -> SanProviderT::ValueT
     where
         SanProviderT: WithNumericValueSanitizerStatic;
+    fn san_policy_sanitize_interval(interval: NumInterval<SanProviderT::ValueT>) -> NumInterval<SanProviderT::ValueT>
+    where
+        SanProviderT: WithNumIntervalSanitizerStatic;
 }
 
 #[derive(Copy, Clone, PartialEq, PartialOrd, Debug)]
@@ -239,6 +242,15 @@ impl<SanProviderT> PortSanPolicy<SanProviderT> for SanPolicyUseFromPortInner {
     fn san_policy_doc_str() -> &'static str {
         "Values read from this port are strictly sanitized for particular parameter"
     }
+
+    fn san_policy_sanitize_interval(
+        interval: NumInterval<<SanProviderT>::ValueT>,
+    ) -> NumInterval<<SanProviderT>::ValueT>
+    where
+        SanProviderT: WithNumIntervalSanitizerStatic,
+    {
+        SanProviderT::sanitize_interval_static(interval)
+    }
 }
 
 impl<SanProviderT> PortSanPolicy<SanProviderT> for SanPolicyNone {
@@ -251,6 +263,15 @@ impl<SanProviderT> PortSanPolicy<SanProviderT> for SanPolicyNone {
 
     fn san_policy_doc_str() -> &'static str {
         "No predefined sanitization logic applied to value read from this port!"
+    }
+
+    fn san_policy_sanitize_interval(
+        interval: NumInterval<<SanProviderT>::ValueT>,
+    ) -> NumInterval<<SanProviderT>::ValueT>
+    where
+        SanProviderT: WithNumIntervalSanitizerStatic,
+    {
+        interval
     }
 }
 
@@ -630,6 +651,22 @@ where
     }
 }
 
+// -------------------------
+pub(crate) fn sanitize_static_src_endpoint<T: ValueEndpointIface>(v: &mut T) {
+    let value = T::sanitize_numeric_value_static(v.get_numeric_value());
+    let mut interval = T::sanitize_interval_static(v.get_interval());
+
+    if !interval.contains_value_closed(value) {
+        interval = crate::interval_grow_to_fit!(interval, value);
+    }
+
+    if T::sanitize_interval_static(T::default().get_interval()) == interval {
+        v.set_interval_auto(interval);
+    } else {
+        v.set_interval(interval);
+    }
+}
+
 // -----------------------------
 
 impl<InnerT, SanT, RemapT, TfmT> WithSelfSanitize for ValuePort<InnerT, SanT, RemapT, TfmT>
@@ -654,14 +691,30 @@ where
             identity_string
         };
 
+        // TODO?: remapping policy should move to value endpoint definition,
+        // TODO?: so that this one would hold automatically.
         if self.inner.value_is_static() {
+            self.remap_policy.remap_pol_off();
+        }
+
+        if self.inner.value_is_static() && self.inner.value_is_src() {
+            sanitize_static_src_endpoint(&mut self.inner);
+
+            if !self.port_user_defined_remapping_allowed()
+                && let Some(remap) = self.remap_policy.remap_pol_get_interval()
+            {
+                self.inner.set_interval_auto(remap);
+            }
+
+            self.inner
+                .set_numeric_value(self.inner.get_interval().clamp(self.inner.get_numeric_value()));
+
             self._port_effective_interval = self.inner.get_interval();
             self._port_effective_relativity = self.inner.get_relativity();
         } else {
-            if let Some(mut remap) = self.remap_policy.remap_pol_get_interval() {
-                remap.from = SanT::san_policy_sanitize_numeric_value(remap.from);
-                remap.to = SanT::san_policy_sanitize_numeric_value(remap.to);
-                self.remap_policy.remap_pol_set_interval(remap);
+            if let Some(remap) = self.remap_policy.remap_pol_get_interval() {
+                self.remap_policy
+                    .remap_pol_set_interval(SanT::san_policy_sanitize_interval(remap));
             }
 
             let inner_interval = self.port_inner_ref().get_interval();
@@ -924,6 +977,7 @@ pub(crate) trait WithNumericValueSanitizerStatic: WithNumericValue {
     }
 }
 
+#[allow(unused)]
 pub(crate) trait WithNumIntervalSanitizerStatic: WithNumericValueSanitizerStatic {
     fn sanitize_interval_static(interval: NumInterval<Self::ValueT>) -> NumInterval<Self::ValueT>;
 }
@@ -1113,8 +1167,13 @@ macro_rules! make_port_inner_nutype {
                 tmp.set_interval(interval);
                 *self = Self::new(tmp)
             }
+            fn set_interval_auto(&mut self, interval: NumInterval<Self::ValueT>) {
+                self.as_mut().set_interval_auto(interval);
+            }
+            fn set_interval_manual(&mut self, interval: NumInterval<Self::ValueT>) {
+                self.as_mut().set_interval_manual(interval);
+            }
         }
-
 
         impl $crate::schemas_mapping::WithMappingTriggerPredicateMut for $name {
             type PredicateMutT<'s>
@@ -1161,29 +1220,15 @@ macro_rules! make_input_port_inner_nutype {
             inner:    ValueSrcs,
             inner_default:  $inner_default,
             nutype_san: |mut value| {
-                // Within the context of a value port the sanitized static value will guide associated interval bounds
-                // (interval automatically expands to fit it).
-                use $crate::schemas_value_port::WithNumIntervalSanitizerStatic;
+                use $crate::schemas_value::ValueEndpointIface;
                 use $crate::schemas_value_port::WithNumericValueSanitizerStatic;
                 use $crate::schemas_value::WithNumericValueSettable;
-                if let ValueSrcs::Static(ref mut value) = value {
-                    let mut interval_sanitized = Self::sanitize_interval_static(value.get_interval());
-                    let default_interval = $inner_default.get_interval();
+                if value.value_is_src() && value.value_is_static() {
+                    $crate::schemas_value_port::sanitize_static_src_endpoint(&mut value);
+                } else {
                     value.set_numeric_value(Self::sanitize_numeric_value_static(value.get_numeric_value()));
-                    if interval_sanitized == default_interval ||
-                            (value.interval.is_auto() && default_interval.contains_value_closed(value.get_numeric_value()))
-                                                      /* when deserialized from single value format, the interval is set to
-                                                        default interval (unit), which must be reset here to default making sense.*/ {
-                        value.interval = AutoOrManual::Auto(default_interval);
-                    } else {
-                        let numeric_value = value.get_numeric_value();
-                        if !default_interval.contains_value_closed(numeric_value) {
-                            interval_sanitized = $crate::interval_grow_to_fit!(interval_sanitized, numeric_value);
-                            value.set_numeric_value(interval_sanitized.clamp(numeric_value));
-                        }
-                        value.interval = AutoOrManual::Manual(interval_sanitized);
-                    }
-                }; value
+                }
+                value
             },
             value_sanitize: $value_sanitize,
             sandoc:         $sandoc

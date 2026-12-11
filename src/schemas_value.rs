@@ -63,6 +63,7 @@ pub(crate) trait ValueEndpointIface:
     + WithLastKnownIO
     + WithNumericValueSettable
     + WithNumericValueSanitizerStatic
+    + WithNumIntervalSanitizerStatic
     + WithMappingTriggerPredicateMut
     + Serialize
     + for<'de> Deserialize<'de>
@@ -205,6 +206,13 @@ pub(crate) trait WithNumericValueSettable: WithNumericValue {
 
 pub(crate) trait WithNumInterval: WithNumericValue {
     fn get_interval(&self) -> NumInterval<Self::ValueT>;
+    fn is_interval_auto(&self) -> bool {
+        true
+    }
+    #[allow(unused)]
+    fn is_interval_manual(&self) -> bool {
+        !self.is_interval_auto()
+    }
 }
 
 pub(crate) trait WithNumIntervalMut: WithNumericValue {
@@ -214,6 +222,12 @@ pub(crate) trait WithNumIntervalMut: WithNumericValue {
 //--------------------------------------------------
 pub(crate) trait WithNumIntervalSettable: WithNumInterval {
     fn set_interval(&mut self, interval: NumInterval<Self::ValueT>);
+    fn set_interval_auto(&mut self, interval: NumInterval<Self::ValueT>) {
+        self.set_interval(interval);
+    }
+    fn set_interval_manual(&mut self, interval: NumInterval<Self::ValueT>) {
+        self.set_interval(interval);
+    }
 }
 
 pub(crate) mod variable_value_serde {
@@ -716,11 +730,22 @@ impl WithNumInterval for ValueSrcs {
     fn get_interval(&self) -> NumInterval<Self::ValueT> {
         match self {
             Self::Static(s) => *s.interval,
-            Self::Dynamic(dvr) => match dvr {
+            Self::Dynamic(d) => match d {
                 DynValueRefs::DeviceControlMatcher(d) => d.control_matcher.get_interval().cast::<_>().unwrap(),
                 DynValueRefs::Variable(v) => v.variable.interval,
             },
         }
+    }
+
+    fn is_interval_auto(&self) -> bool {
+        match self {
+            ValueSrcs::Static(s) => s.is_interval_auto(),
+            ValueSrcs::Dynamic(d) => d.is_interval_auto(),
+        }
+    }
+
+    fn is_interval_manual(&self) -> bool {
+        !self.is_interval_auto()
     }
 }
 
@@ -773,6 +798,14 @@ pub(crate) struct StaticValueCfg {
 
 impl WithNumIntervalSettable for StaticValueCfg {
     fn set_interval(&mut self, interval: NumInterval<Self::ValueT>) {
+        *self.interval = interval;
+    }
+
+    fn set_interval_auto(&mut self, interval: NumInterval<Self::ValueT>) {
+        self.interval = AutoOrManual::Auto(interval);
+    }
+
+    fn set_interval_manual(&mut self, interval: NumInterval<Self::ValueT>) {
         self.interval = AutoOrManual::Manual(interval);
     }
 }
@@ -948,6 +981,15 @@ impl ValueEndpointIface for ValueSrcs {
     }
 }
 
+impl ValueSrcs {
+    fn display_no_modification_possible_error(what: &str) {
+        #[cfg(debug_assertions)]
+        {
+            panic!("Setting {what} on dynamic value reference is not possible: modify the definition itself.");
+        }
+    }
+}
+
 impl WithNumIntervalSettable for ValueSrcs {
     fn set_interval(&mut self, interval: NumInterval<Self::ValueT>) {
         match self {
@@ -955,11 +997,24 @@ impl WithNumIntervalSettable for ValueSrcs {
                 s.set_interval(interval);
                 s.set_numeric_value(s.get_interval().clamp(s.get_numeric_value()));
             }
-            Self::Dynamic(_) => {
-                log::error!(
-                    "Setting interval on dynamic value reference is not possible: modify the definition itself."
-                )
+            Self::Dynamic(_) => Self::display_no_modification_possible_error("interval"),
+        }
+    }
+
+    fn set_interval_auto(&mut self, interval: NumInterval<Self::ValueT>) {
+        match self {
+            ValueSrcs::Static(s) => s.set_interval_auto(interval),
+            ValueSrcs::Dynamic(_) => Self::display_no_modification_possible_error("interval"),
+        }
+    }
+
+    fn set_interval_manual(&mut self, interval: NumInterval<Self::ValueT>) {
+        match self {
+            Self::Static(s) => {
+                s.set_interval_manual(interval);
+                s.set_numeric_value(s.get_interval().clamp(s.get_numeric_value()));
             }
+            Self::Dynamic(_) => Self::display_no_modification_possible_error("interval"),
         }
     }
 }
@@ -1018,6 +1073,14 @@ impl WithNumericValue for StaticValueCfg {
 impl WithNumInterval for StaticValueCfg {
     fn get_interval(&self) -> NumInterval<Self::ValueT> {
         *self.interval
+    }
+
+    fn is_interval_auto(&self) -> bool {
+        self.interval.is_auto()
+    }
+
+    fn is_interval_manual(&self) -> bool {
+        self.interval.is_manual()
     }
 }
 
@@ -1645,7 +1708,10 @@ where
 
 impl WithNumIntervalSettable for ValueDsts {
     fn set_interval(&mut self, _: NumInterval<Self::ValueT>) {
-        log::error!("Can't set interval on dynamic value ref.")
+        #[cfg(debug_assertions)]
+        {
+            panic!("Can't set interval on dynamic value ref.");
+        }
     }
 }
 
