@@ -1183,26 +1183,21 @@ impl GuiMain {
             return;
         }
 
-        if !self.post_draw_cmds.first().is_some_and(|cmd| {
+        let start_undo = !self.post_draw_cmds.first().is_some_and(|cmd| {
             matches!(
                 cmd,
                 PendingCommand {
                     cmd: GuiCmd::ConfigChangeMiscNoUndoCheckpoint
                 }
             )
-        }) {
-            self.cfg_undo_checkpoint_start(ui);
-        }
-
-        if MORE_DEBUG {
-            for cmd in self.post_draw_cmds.iter() {
-                log::info!("Applying post-draw command {:?}", cmd.cmd);
-            }
-        }
+        });
 
         let mut res = None;
 
         for cmd in self.post_draw_cmds.clone() {
+            if MORE_DEBUG {
+                log::info!("Applying post-draw command {:?}", cmd.cmd);
+            }
             if let GuiCmd::BreakOnErr = cmd.cmd {
                 if let Some(Err(_)) = res.as_ref() {
                     break;
@@ -1214,6 +1209,10 @@ impl GuiMain {
 
         self.post_draw_cmds.clear();
         self.update_cfg_yaml();
+
+        if start_undo {
+            self.cfg_undo_checkpoint_start(ui);
+        }
     }
 
     pub(super) fn process_pending_commands(&mut self, ui: &mut egui::Ui) {
@@ -1499,24 +1498,27 @@ impl GuiMain {
             }
         });
 
-        if let Some(out) = gui_out_mut
+        if gui_out_mut.is_some()
+            && let Some(out) = gui_out_mut.clone()
             && let Some(changed_virtual_device_cfg_key) = changed_virtual_device_cfg_key
         {
-            let tmp = Some(GuiCmd::CmdSeqence(vec![
-                out.clone(),
-                GuiCmd::BreakOnErr,
-                GuiCmd::ChangeVirtualHid(GuiCmdChangeVirtualHid {
-                    virtual_hid_key: changed_virtual_device_cfg_key.clone(),
-                }),
-            ]));
-            if !matches!(
-                *out,
-                GuiCmd::DeviceMatcherRename(..) /* TODO: control matcher renaming, when added, goes here to */
-            ) {
-                *gui_out_mut = tmp.map(|out| GuiCmd::SubmitPending(Box::new(out)));
+            /* TODO: control matcher renaming, when added, goes here to */
+            let is_light = matches!(out, GuiCmd::DeviceMatcherRename(..));
+
+            gui_out_mut.replace(if is_light {
+                out
             } else {
-                *gui_out_mut = tmp;
-            }
+                GuiCmd::CmdSeqence(vec![
+                    out,
+                    GuiCmd::BreakOnErr,
+                    GuiCmd::SubmitPending(
+                        GuiCmd::ChangeVirtualHid(GuiCmdChangeVirtualHid {
+                            virtual_hid_key: changed_virtual_device_cfg_key.clone(),
+                        })
+                        .into(),
+                    ),
+                ])
+            });
         }
 
         gui_out
