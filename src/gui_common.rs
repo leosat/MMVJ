@@ -276,6 +276,7 @@ pub(crate) struct GuiCmdChangeVirtualHid {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum GuiCmd {
     // -----------------------------
+    Dummy,
     CmdSeqence(Vec<GuiCmd>),
     BreakOnErr,
     // -----------------------------

@@ -66,6 +66,7 @@ impl GuiCmd {
                 GuiCmd::CmdSeqence(cmds.iter().filter_map(|cmd| cmd.get_undo_cmd()).collect::<Vec<_>>()).into()
             }
             GuiCmd::BreakOnErr
+            | GuiCmd::Dummy
             | GuiCmd::SubmitPending(..)
             | GuiCmd::LoadCfgFile(..)
             | GuiCmd::LoadCfgDemo(..)

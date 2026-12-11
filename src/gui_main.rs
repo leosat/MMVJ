@@ -1171,7 +1171,7 @@ impl GuiMain {
                     }
                 }
             }
-            GuiCmd::BreakOnErr => {}
+            GuiCmd::BreakOnErr | GuiCmd::Dummy => {}
             GuiCmd::SubmitPending(gui_cmd) => self.submit_pending_cmd(*(*gui_cmd).clone(), ui),
         }
 
@@ -1445,6 +1445,9 @@ impl GuiMain {
             {
                 let dk = get_item_name_with_random_suffix(new_name_prefix, devices.len() + 1);
                 devices.insert(dk.clone(), new_device_fn(dk.as_str()));
+                // As well as device matchers, virtual devices created initially
+                // without controls will not trigger driver restart.
+                // TODO: If creation from template will be added, this needs to be changed.
                 *gui_out_mut = Some(GuiCmd::ConfigChangeSimple);
             }
         })
@@ -1468,13 +1471,18 @@ impl GuiMain {
                             .on_hover_text("Based on controls configured");
                         ui.separator();
                         if ui.checkbox(device.is_enabled_mut(), "Enabled").changed() {
-                            *gui_out_mut = Some(GuiCmd::ConfigChangeDriverRestart);
+                            *gui_out_mut = Some(if drawing_virtual {
+                                GuiCmd::Dummy
+                            } else {
+                                GuiCmd::ConfigChangeDriverRestart
+                            });
                         };
 
                         if let Some(persistent) = device.is_persistent_mut() {
+                            debug_assert!(drawing_virtual);
                             ui.separator();
                             if ui.checkbox(persistent, "Persistent").changed() {
-                                *gui_out_mut = Some(GuiCmd::ConfigChangeSimple);
+                                *gui_out_mut = Some(GuiCmd::Dummy);
                             };
                         }
 
