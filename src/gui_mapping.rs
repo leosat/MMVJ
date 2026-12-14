@@ -178,6 +178,17 @@ impl crate::gui_main::GuiMain {
             )),
             |ui| {
                 ui.horizontal(|ui| {
+                    ui.separator();
+                    if ui
+                        .button(egui_phosphor::bold::PLUS.to_string())
+                        .on_hover_text("Create new mapping")
+                        .clicked()
+                    {
+                        self.submit_post_draw_cmd(GuiCmd::ConfigChangeSimple);
+                        self.cfg.mappings.push(Mapping::default());
+                        self.update_cfg_yaml();
+                    };
+                    ui.separator();
                     if self.cfg.mappings.iter().any(|v| *v.enabled)
                         && ui
                             .button(egui_phosphor::bold::STOP_CIRCLE.to_string())
@@ -199,17 +210,6 @@ impl crate::gui_main::GuiMain {
                             *m.enabled = true;
                             *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
                         }
-                    };
-
-                    ui.separator();
-                    if ui
-                        .button(egui_phosphor::bold::PLUS.to_string())
-                        .on_hover_text("Create new mapping")
-                        .clicked()
-                    {
-                        self.submit_post_draw_cmd(GuiCmd::ConfigChangeSimple);
-                        self.cfg.mappings.push(Mapping::default());
-                        self.update_cfg_yaml();
                     };
                 });
             },
