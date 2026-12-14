@@ -1,3 +1,4 @@
+use crate::gui_common::WithChangedManually;
 use std::ops::RangeInclusive;
 
 use eframe::egui;
@@ -36,6 +37,16 @@ use crate::{
         WithNumInterval, WithNumIntervalMut, WithNumericValue, WithRelativity,
     },
 };
+
+// -------------------
+
+pub(crate) const VALUE_SLIDER_FIXED_DECIMALS: usize = 4;
+pub(crate) const VALUE_RANGE_MAX_DECIMALS: usize = 4;
+pub(crate) fn value_slider_custom_formatter(value: f64, _: std::ops::RangeInclusive<usize>) -> String {
+    format!("{value:+011.4}")
+}
+
+// -------------------
 
 #[derive(Clone, Copy)]
 pub(crate) struct GuiInValueEditParams<'s> {
@@ -151,7 +162,9 @@ where
                 }
                 changed |= ui
                     .add(
-                        egui::DragValue::new(&mut self.from).range(max_range.clone()), // .fixed_decimals(2),
+                        egui::DragValue::new(&mut self.from)
+                            .range(max_range.clone())
+                            .max_decimals(VALUE_RANGE_MAX_DECIMALS),
                     )
                     .changed();
                 ui.label(",");
@@ -160,7 +173,9 @@ where
                 }
                 changed |= ui
                     .add(
-                        egui::DragValue::new(&mut self.to).range(max_range.clone()), // .fixed_decimals(2),
+                        egui::DragValue::new(&mut self.to)
+                            .range(max_range.clone())
+                            .max_decimals(VALUE_RANGE_MAX_DECIMALS),
                     )
                     .changed();
 
@@ -481,8 +496,7 @@ where
                             &mut port.port_get_numeric_value(None::<&()>),
                             port.port_get_interval().make_range_inclusive(),
                         )
-                        .custom_formatter(|value, _| format!("{value:+011.4}",))
-                        .step_by(0.0001),
+                        .custom_formatter(value_slider_custom_formatter),
                     )
                     .on_hover_ui_at_pointer(|ui| {
                         egui::ScrollArea::vertical()
@@ -547,11 +561,11 @@ where
             let value_slider = ui.add(
                 egui::Slider::new(&mut value, this.get_interval().make_range_inclusive())
                     .logarithmic(params.slider_log_scale)
-                    .custom_formatter(|value, _| format!("{value:+011.4}",))
-                    .step_by(0.0001),
+                    .custom_formatter(value_slider_custom_formatter)
+                    .fixed_decimals(VALUE_SLIDER_FIXED_DECIMALS),
             );
 
-            if value_slider.changed() && !value_slider.dragged() && this.value_is_static() {
+            if this.value_is_static() && value_slider.changed_manually() {
                 changed = true;
                 this.set_numeric_value(value);
             }
@@ -696,11 +710,11 @@ impl<'s> DrawEgui<'s> for VariableCfg {
                                 .add(
                                     egui::Slider::new(&mut value, self.get_interval().make_range_inclusive())
                                         .logarithmic(false)
-                                        .custom_formatter(|value, _| format!("{value:+011.4}",))
-                                        .step_by(0.0001),
+                                        .custom_formatter(value_slider_custom_formatter)
+                                        .fixed_decimals(VALUE_SLIDER_FIXED_DECIMALS),
                                 );
 
-                            if slider.drag_stopped() || slider.clicked() {
+                            if slider.changed_manually() {
                                 changed = true;
                                 self.set_numeric_value(value);
                             }

@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use crate::config::WithSelfSanitize;
 use crate::gui_common::GuiCmd;
 use crate::gui_main::GuiMain;
+use crate::schemas_cfg::Config;
 use crate::schemas_value::CfgSanitizeCtx;
-use crate::{gui_main::PendingCommand, schemas_cfg::Config};
 
 const DEBUG: bool = false;
 
@@ -53,8 +53,8 @@ impl Default for GuiCfgUndo {
 
 #[derive(Clone, Debug)]
 pub(super) enum HistoricPendingCommands {
-    Applied(Vec<PendingCommand>),
-    Unapplied(Vec<PendingCommand>),
+    Applied(Vec<GuiCmd>),
+    Unapplied(Vec<GuiCmd>),
 }
 
 // ---------------------------------------
@@ -88,11 +88,33 @@ impl GuiCmd {
             | GuiCmd::LocalItemRemove(..) => None,
         }
     }
-}
 
-impl PendingCommand {
-    fn get_undo_cmd(&self) -> Option<PendingCommand> {
-        self.cmd.get_undo_cmd().map(|cmd| Self { cmd })
+    pub(super) fn triggers_undo_checkpoint(&self) -> bool {
+        match self {
+            GuiCmd::CmdSeqence(cmds) => cmds.iter().any(|cmd| cmd.triggers_undo_checkpoint()),
+            GuiCmd::SubmitPending(cmd) => cmd.triggers_undo_checkpoint(),
+            GuiCmd::ConfigChangeMiscNoUndoCheckpoint
+            | GuiCmd::LoadCfgFile(..)
+            | GuiCmd::LoadCfgDemo(..)
+            | GuiCmd::LoadCfgBlank()
+            | GuiCmd::SaveCfg(..)
+            | GuiCmd::Dummy
+            | GuiCmd::BreakOnErr => false,
+            GuiCmd::ChangeVirtualHid(..)
+            | GuiCmd::VariableChange(..)
+            | GuiCmd::VariableRemove(..)
+            | GuiCmd::DeviceMatcherRename(..)
+            | GuiCmd::DeviceMatcherRemove(..)
+            | GuiCmd::ControlMatcherChange(..)
+            | GuiCmd::ControlMatcherRemove(..)
+            | GuiCmd::ScriptAuxRename(..)
+            | GuiCmd::MappingChange(..)
+            | GuiCmd::ConfigChangeSimple
+            | GuiCmd::ConfigChangeDriverRestart
+            | GuiCmd::BaseTickRateChange
+            | GuiCmd::DragAndDrop(..)
+            | GuiCmd::LocalItemRemove(_) => true,
+        }
     }
 }
 

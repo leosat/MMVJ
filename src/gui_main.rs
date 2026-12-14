@@ -204,12 +204,6 @@ impl From<&mut GuiMain> for GuiMainSavedState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct PendingCommand {
-    pub(super) cmd: GuiCmd,
-    /* aux metadata for pending and postponed commands may go here */
-}
-
 #[derive(Default)]
 struct AvailDevInfoCache {
     available_hid: Option<Vec<AvailableHIDDeviceInfo>>,
@@ -254,8 +248,8 @@ pub(crate) struct GuiMain {
     // ---
     pub(super) style: GuiStyle,
     // ---
-    pub(super) pending_cmds: Vec<PendingCommand>,
-    post_draw_cmds: Vec<PendingCommand>,
+    pub(super) pending_cmds: Vec<GuiCmd>,
+    post_draw_cmds: Vec<GuiCmd>,
     // ---
     pub(super) transient_states_variable_edit: HashMap<String, GuiTransientStateItemEdit<VariableCfg>>,
     pub(super) transient_states_device_key_edit: HashMap<String, String>,
@@ -1183,36 +1177,29 @@ impl GuiMain {
             return;
         }
 
-        let start_undo = !self.post_draw_cmds.first().is_some_and(|cmd| {
-            matches!(
-                cmd,
-                PendingCommand {
-                    cmd: GuiCmd::ConfigChangeMiscNoUndoCheckpoint
-                }
-            )
-        });
+        let start_undo = self.post_draw_cmds.iter().any(|cmd| cmd.triggers_undo_checkpoint());
 
         let mut res = None;
 
         for cmd in self.post_draw_cmds.clone() {
             if MORE_DEBUG {
-                log::info!("Applying post-draw command {:?}", cmd.cmd);
+                log::info!("Applying post-draw command {:?}", cmd);
             }
-            if let GuiCmd::BreakOnErr = cmd.cmd {
+            if let GuiCmd::BreakOnErr = cmd {
                 if let Some(Err(_)) = res.as_ref() {
                     break;
                 }
             } else {
-                res = Some(self.execute_gui_command(cmd.cmd, ui).inspect_err(|e| warn!("{e:?}")));
+                res = Some(self.execute_gui_command(cmd, ui).inspect_err(|e| warn!("{e:?}")));
             }
         }
-
-        self.post_draw_cmds.clear();
-        self.update_cfg_yaml();
 
         if start_undo {
             self.cfg_undo_checkpoint_start(ui);
         }
+
+        self.post_draw_cmds.clear();
+        self.update_cfg_yaml();
     }
 
     pub(super) fn process_pending_commands(&mut self, ui: &mut egui::Ui) {
@@ -1221,8 +1208,8 @@ impl GuiMain {
         }
 
         if MORE_DEBUG {
-            for pending in self.pending_cmds.iter() {
-                log::info!("Applying pending command {:?}", pending.cmd);
+            for cmd in self.pending_cmds.iter() {
+                log::info!("Applying pending command {:?}", cmd);
             }
         }
 
@@ -1232,12 +1219,12 @@ impl GuiMain {
 
         let mut res = None;
         for cmd in &self.pending_cmds.clone() {
-            if let GuiCmd::BreakOnErr = cmd.cmd {
+            if let GuiCmd::BreakOnErr = cmd {
                 if let Some(Err(_)) = res.as_ref() {
                     break;
                 }
             } else {
-                res = Some(self.execute_gui_command(cmd.cmd.clone(), ui));
+                res = Some(self.execute_gui_command(cmd.clone(), ui));
             }
         }
 
@@ -1713,11 +1700,11 @@ impl GuiMain {
     }
 
     pub(super) fn submit_pending_cmd(&mut self, cmd: GuiCmd, ui: &mut egui::Ui) {
-        self.pending_cmds.push(PendingCommand { cmd });
+        self.pending_cmds.push(cmd);
         self.cfg_undo_checkpoint_start(ui);
     }
 
     pub(super) fn submit_post_draw_cmd(&mut self, cmd: GuiCmd) {
-        self.post_draw_cmds.push(PendingCommand { cmd })
+        self.post_draw_cmds.push(cmd)
     }
 }

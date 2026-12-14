@@ -29,6 +29,8 @@ use std::sync::{Arc, Mutex};
 use std::{any::Any, path::PathBuf};
 use traversable::Traversable;
 
+// -----------------------
+
 pub(crate) enum GuiInKinds {
     Edit,
     #[allow(unused)]
@@ -324,6 +326,17 @@ pub(crate) fn bool_to_simple_change_gui_cmd(changed: bool) -> Option<GuiCmd> {
 }
 
 // -------------------------------
+pub(super) trait WithChangedManually {
+    fn changed_manually(&self) -> bool;
+}
+
+impl WithChangedManually for egui::Response {
+    fn changed_manually(&self) -> bool {
+        let is_edited_manually = self.has_focus() || self.clicked() || self.dragged() || self.gained_focus();
+        let was_edited_manually = self.drag_stopped() || self.lost_focus();
+        self.changed() && (was_edited_manually || is_edited_manually)
+    }
+}
 
 // -------------------------------
 
