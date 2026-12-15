@@ -1624,7 +1624,13 @@ impl GuiMain {
         ui.separator();
         ui.horizontal(|ui| {
             if ui
-                .button(format!("{} apply pending", egui_phosphor::bold::CHECK_SQUARE))
+                .button(
+                    egui::RichText::new(format!("{} apply pending", egui_phosphor::bold::CHECK_SQUARE))
+                        .background_color(egui::Color32::ORANGE)
+                        .color(egui::Color32::BLACK)
+                        .strong()
+                        .size(16.0),
+                )
                 .highlight()
                 .clicked()
             {
