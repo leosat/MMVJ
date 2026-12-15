@@ -97,7 +97,7 @@ pub(super) fn run(
             Box::new(move |cc| {
                 // -----------------------------------------------------
                 let mut app = GuiMain {
-                    cfg_undo: GuiCfgUndo::new_with_cfg(&cfg, cc.egui_ctx.time()),
+                    cfg_hist: GuiCfgUndo::new_with_cfg(&cfg, cc.egui_ctx.time()),
                     exit_app: false,
                     // ---
                     pending_cmds: Default::default(),
@@ -241,7 +241,7 @@ impl AvailDevInfoCache {
 }
 
 pub(crate) struct GuiMain {
-    pub(super) cfg_undo: GuiCfgUndo,
+    pub(super) cfg_hist: GuiCfgUndo,
     // ---
     system_requirements_chk_status: Option<String>, // TODO: common status notifications abstraction #121
     exit_app: bool,
@@ -249,7 +249,7 @@ pub(crate) struct GuiMain {
     pub(super) style: GuiStyle,
     // ---
     pub(super) pending_cmds: Vec<GuiCmd>,
-    post_draw_cmds: Vec<GuiCmd>,
+    pub(super) post_draw_cmds: Vec<GuiCmd>,
     // ---
     pub(super) transient_states_variable_edit: HashMap<String, GuiTransientStateItemEdit<VariableCfg>>,
     pub(super) transient_states_device_key_edit: HashMap<String, String>,

@@ -67,6 +67,12 @@ pub(crate) enum GuiDndJob {
     // NewTfmStep(Box<GuiDndJobNewTfmStep>),
 }
 
+impl PartialOrd for GuiDndJob {
+    fn partial_cmp(&self, _other: &Self) -> Option<std::cmp::Ordering> {
+        None
+    }
+}
+
 impl PartialEq for GuiDndJob {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
@@ -79,7 +85,7 @@ impl PartialEq for GuiDndJob {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
 pub(crate) struct GuiCmdVariableChange {
     pub(crate) old_key: String,
     pub(crate) new_key: String,
@@ -107,7 +113,7 @@ impl traversable::VisitorMut for GuiCmdVariableChange {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
 pub(crate) struct GuiCmdDeviceKeyRename {
     pub(crate) old_key: String,
     pub(crate) new_key: String,
@@ -127,13 +133,13 @@ impl traversable::VisitorMut for GuiCmdDeviceKeyRename {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
 pub(crate) struct GuiCmdControlMatcherRemove {
     pub(crate) device_key: String,
     pub(crate) control_key: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
 pub(crate) struct GuiCmdDeviceMatcherRemove {
     pub(crate) device_key: String,
     pub(crate) is_virtual: bool,
@@ -164,7 +170,7 @@ impl traversable::VisitorMut for GuiCmdDeviceMatcherRemove {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
 pub(crate) struct GuiCmdVariableRemove {
     pub(crate) variable_key: String,
 }
@@ -181,7 +187,7 @@ impl traversable::VisitorMut for GuiCmdVariableRemove {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
 pub(crate) struct GuiCmdControlMatcherChange {
     pub(crate) new_cm: ControlMatchers,
 }
@@ -222,7 +228,7 @@ pub(crate) enum ScriptAuxKind {
     Transformation,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
 pub(crate) struct GuiCmdScriptAuxRename {
     pub(crate) tfm_step_id: ObjId,
     pub(crate) kind: ScriptAuxKind,
@@ -269,13 +275,13 @@ impl traversable::VisitorMut for GuiCmdScriptAuxRename {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
 pub(crate) struct GuiCmdChangeVirtualHid {
     pub(crate) virtual_hid_key: String,
 }
 
 // --------------------------------
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
 pub(crate) enum GuiCmd {
     // -----------------------------
     #[allow(unused)]
