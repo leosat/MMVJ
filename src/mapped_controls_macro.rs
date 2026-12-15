@@ -21,7 +21,7 @@ macro_rules! app_ctl_types_to_platform_api {
         /// Internal event codes enumeration, flat and abstracting from platform-related
         /// implementation, conversion from and to configuration string representation
         /// with strum.
-        #[derive(Debug, PartialEq, EnumString, Display, Clone, Default, Copy, Hash, Eq, schemars::JsonSchema)]
+        #[derive(Debug, PartialEq, PartialOrd, EnumString, Display, Clone, Default, Copy, Hash, Eq, schemars::JsonSchema)]
         #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
         #[schemars(rename_all = "SCREAMING_SNAKE_CASE")]
         #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
@@ -61,7 +61,7 @@ macro_rules! app_ctl_types_to_platform_api {
         }
 
         use strum_macros::EnumIter;
-        #[derive(Debug, Serialize, Deserialize, PartialEq, EnumIter, EnumString, Display, Clone, Default, Copy, Hash, Eq, schemars::JsonSchema)]
+        #[derive(Debug, Serialize, Deserialize, PartialEq, PartialOrd, EnumIter, EnumString, Display, Clone, Default, Copy, Hash, Eq, schemars::JsonSchema)]
         #[serde(rename_all = "snake_case")]
         #[strum(serialize_all = "snake_case")]
         #[schemars(rename_all = "snake_case")]

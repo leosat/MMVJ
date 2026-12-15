@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use traversable::{Traversable, TraversableMut};
 use with_doc_str::with_doc_str;
 
-#[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, JsonSchema)]
+#[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, JsonSchema, PartialOrd)]
 pub(crate) struct DescriptionCfg(pub(crate) String);
 
 impl DescriptionCfg {

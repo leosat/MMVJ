@@ -75,7 +75,7 @@ impl TryFrom<u8> for MidiControlCode {
 
 // --------------------------------------------------
 
-#[derive(JsonSchema, Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[derive(JsonSchema, Debug, Clone, Serialize, Deserialize, Default, PartialEq, PartialOrd)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MidiMessageCfg {
     #[serde(rename = "type")]
@@ -86,14 +86,14 @@ pub(crate) struct MidiMessageCfg {
     pub(crate) number: MidiNumberCfg,
 }
 
-#[derive(Debug, Clone, Default, JsonSchema, PartialEq)]
+#[derive(Debug, Clone, Default, JsonSchema, PartialEq, PartialOrd)]
 pub(crate) enum MidiChannelCfg {
     #[default]
     Any,
     Number(u8),
 }
 
-#[derive(JsonSchema, Debug, Clone, Display, Serialize, Deserialize, PartialEq, EnumString, Default)]
+#[derive(JsonSchema, Debug, Clone, Display, Serialize, Deserialize, PartialEq, PartialOrd, EnumString, Default)]
 #[serde(untagged)]
 #[serde(deny_unknown_fields)]
 pub(crate) enum MidiNumberSpecial {
@@ -101,7 +101,7 @@ pub(crate) enum MidiNumberSpecial {
     Any,
 }
 
-#[derive(JsonSchema, Debug, Clone, Display, Serialize, Deserialize, PartialEq, EnumString)]
+#[derive(JsonSchema, Debug, Clone, Display, Serialize, Deserialize, PartialEq, PartialOrd, EnumString)]
 #[serde(untagged)]
 #[serde(deny_unknown_fields)]
 pub(crate) enum MidiNumberCfg {
@@ -358,6 +358,28 @@ pub(crate) struct MidiControlMatcherCfg {
     #[serde(skip)]
     #[traverse(skip)]
     _dst_refs_count: Arc<CachePadded<AtomicUsize>>,
+}
+
+impl PartialOrd for MidiControlMatcherCfg {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        match self.from_predefined.partial_cmp(&other.from_predefined) {
+            Some(core::cmp::Ordering::Equal) => {}
+            ord => return ord,
+        }
+        match self.midi_message.partial_cmp(&other.midi_message) {
+            Some(core::cmp::Ordering::Equal) => {}
+            ord => return ord,
+        }
+        match self.range.partial_cmp(&other.range) {
+            Some(core::cmp::Ordering::Equal) => {}
+            ord => return ord,
+        }
+        match self.description.partial_cmp(&other.description) {
+            Some(core::cmp::Ordering::Equal) => {}
+            ord => return ord,
+        }
+        self.id.partial_cmp(&other.id)
+    }
 }
 
 impl WithWritebackShadowing for MidiControlMatcherCfg {

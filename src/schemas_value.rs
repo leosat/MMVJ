@@ -291,6 +291,26 @@ pub(crate) struct VariableCfg {
     last_active_input_info: LastActiveInputIdInfo,
 }
 
+impl PartialOrd for VariableCfg {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        match self.interval.partial_cmp(&other.interval) {
+            Some(core::cmp::Ordering::Equal) => {}
+            ord => return ord,
+        }
+
+        #[cfg(feature = "gui")]
+        match self
+            .manual_value_restore_checkpoint
+            .partial_cmp(&other.manual_value_restore_checkpoint)
+        {
+            Some(core::cmp::Ordering::Equal) => {}
+            ord => return ord,
+        };
+
+        self.id.partial_cmp(&other.id)
+    }
+}
+
 impl WithWritebackShadowing for VariableCfg {
     type LastActiveInputIdInT = usize;
     type LastActiveInputIdOutT = usize;

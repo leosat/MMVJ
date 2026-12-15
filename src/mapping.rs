@@ -57,7 +57,7 @@ const EMERGENCY_THROTTLE_TIMEOUT_RESET_AFTER_PROCESSED_EVENTS_NUM: usize = 10000
 const ROUTER_INDEX_RETAIN_ONLY_MAPPED_ENTRIES: bool = false;
 
 // ---------------------------------------------
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq, PartialOrd)]
 pub(crate) enum MappingEngineCmd {
     _None,
     #[default]

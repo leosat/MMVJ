@@ -14,7 +14,9 @@ use crate::{
 };
 use crate::{relativity::Relativity, schemas_common::WithWritebackShadowing};
 
-#[derive(Debug, Clone, Serialize, DeserializeUntaggedVerboseError, PartialEq, TraversableMut, Traversable)]
+#[derive(
+    Debug, Clone, Serialize, DeserializeUntaggedVerboseError, PartialEq, TraversableMut, Traversable, PartialOrd,
+)]
 #[serde(untagged)]
 pub(crate) enum ControlMatchers {
     #[cfg(feature = "midi")]

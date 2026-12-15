@@ -518,7 +518,7 @@ impl HidDeviceCfg {
     }
 }
 
-#[derive(JsonSchema, Debug, Clone, Serialize, Deserialize, PartialEq, Validate)]
+#[derive(JsonSchema, Debug, Clone, Serialize, Deserialize, PartialEq, PartialOrd, Validate)]
 pub(crate) struct AxisProperties {
     #[serde(default = "default_resolution")]
     #[garde(range(min = 0))]
@@ -825,6 +825,32 @@ pub(crate) struct HidControlMatcherCfg {
     #[serde(skip)]
     #[traverse(skip)]
     _dst_refs_count: Arc<CachePadded<AtomicUsize>>,
+}
+
+impl PartialOrd for HidControlMatcherCfg {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        match self.r#type.partial_cmp(&other.r#type) {
+            Some(core::cmp::Ordering::Equal) => {}
+            ord => return ord,
+        }
+        // match self.from_predefined.partial_cmp(&other.from_predefined) {
+        //     Some(core::cmp::Ordering::Equal) => {}
+        //     ord => return ord,
+        // }
+        match self.range.partial_cmp(&other.range) {
+            Some(core::cmp::Ordering::Equal) => {}
+            ord => return ord,
+        }
+        match self.properties.partial_cmp(&other.properties) {
+            Some(core::cmp::Ordering::Equal) => {}
+            ord => return ord,
+        }
+        match self.initial_value.partial_cmp(&other.initial_value) {
+            Some(core::cmp::Ordering::Equal) => {}
+            ord => return ord,
+        }
+        self.id.partial_cmp(&other.id)
+    }
 }
 
 impl WithWritebackShadowing for HidControlMatcherCfg {
