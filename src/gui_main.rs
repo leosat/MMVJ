@@ -1460,7 +1460,7 @@ impl GuiMain {
                         ui.separator();
                         if ui.checkbox(device.is_enabled_mut(), "Enabled").changed() {
                             *gui_out_mut = Some(if drawing_virtual {
-                                GuiCmd::Dummy
+                                GuiCmd::ConfigChangeSimple
                             } else {
                                 GuiCmd::ConfigChangeDriverRestart
                             });
@@ -1470,7 +1470,7 @@ impl GuiMain {
                             debug_assert!(drawing_virtual);
                             ui.separator();
                             if ui.checkbox(persistent, "Persistent").changed() {
-                                *gui_out_mut = Some(GuiCmd::Dummy);
+                                *gui_out_mut = Some(GuiCmd::ConfigChangeSimple);
                             };
                         }
 

@@ -18,12 +18,16 @@ use strum::IntoEnumIterator;
 
 impl<'s> DrawEgui<'s> for HIDDeviceForceFeedbackCfg {
     type In = &'s [MappedCtls];
-    type Out = bool;
+    type Out = Option<GuiCmd>;
+
     fn draw_mut(&mut self, available_abs_ctls: Self::In, ui: &mut egui::Ui) -> Self::Out {
-        let mut changed = false;
+        let mut gui_out = None;
+        let gui_out_mut = &mut gui_out;
 
         ui.separator();
-        changed |= ui.checkbox(&mut self.enabled, "Enabled").changed();
+        if ui.checkbox(&mut self.enabled, "Enabled").changed() {
+            gui_out_mut.replace(GuiCmd::ConfigChangeSimple);
+        };
         ui.separator();
 
         ui.horizontal(|ui| {
@@ -74,7 +78,9 @@ impl<'s> DrawEgui<'s> for HIDDeviceForceFeedbackCfg {
         //     .changed();
         ui.separator();
         ui.label("Max effects:");
-        changed |= ui.add(egui::Slider::new(&mut self.max_effects, 1..=96)).changed();
+        if ui.add(egui::Slider::new(&mut self.max_effects, 1..=96)).changed() {
+            gui_out_mut.replace(GuiCmd::ConfigChangeSimple);
+        };
 
         ui.separator();
         ui.collapsing("Effects", |ui| {
@@ -94,7 +100,7 @@ impl<'s> DrawEgui<'s> for HIDDeviceForceFeedbackCfg {
                 && !self.effects.contains(&effect)
             {
                 self.effects.push(effect);
-                changed = true;
+                gui_out_mut.replace(GuiCmd::ConfigChangeSimple);
             }
 
             ui.separator();
@@ -123,7 +129,7 @@ impl<'s> DrawEgui<'s> for HIDDeviceForceFeedbackCfg {
 
             if let Some(idx) = idx_to_remove {
                 self.effects.remove(idx);
-                changed = true;
+                gui_out_mut.replace(GuiCmd::ConfigChangeSimple);
             }
 
             ui.separator();
@@ -145,20 +151,24 @@ impl<'s> DrawEgui<'s> for HIDDeviceForceFeedbackCfg {
                 }
                 ui.collapsing("Conditional effects axis linkage", |ui| {
                     ui.horizontal(|ui| {
-                        changed |= select_new_cond_effects_axis(
+                        if select_new_cond_effects_axis(
                             &format!("Component X linked to: {}", self.cond_effects_axis_x),
                             &mut self.cond_effects_axis_x,
                             ui,
-                        );
+                        ) {
+                            gui_out_mut.replace(GuiCmd::ConfigChangeSimple);
+                        };
                     });
 
                     ui.separator();
                     ui.horizontal(|ui| {
-                        changed |= select_new_cond_effects_axis(
+                        if select_new_cond_effects_axis(
                             &format!("Component Y linked to: {}", self.cond_effects_axis_y),
                             &mut self.cond_effects_axis_y,
                             ui,
-                        );
+                        ) {
+                            gui_out_mut.replace(GuiCmd::ConfigChangeSimple);
+                        };
                     });
                 })
                 .header_response
@@ -170,7 +180,7 @@ impl<'s> DrawEgui<'s> for HIDDeviceForceFeedbackCfg {
             });
         });
 
-        changed
+        gui_out
     }
 }
 
@@ -181,8 +191,8 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
         let available_devices = gui_in.0;
         match gui_in.1 {
             GuiInDeviceCfg::Edit { device_key } => {
-                let mut changed = false;
                 let mut gui_out = None;
+                let gui_out_mut = &mut gui_out;
 
                 ui.separator();
 
@@ -197,7 +207,7 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                             )
                             .changed()
                         {
-                            changed = true;
+                            gui_out_mut.replace(GuiCmd::ConfigChangeSimple);
                         };
                     });
 
@@ -215,7 +225,7 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                                             .clicked()
                                         {
                                             bus_cfg.r#type = bus_type;
-                                            changed = true;
+                                            gui_out_mut.replace(GuiCmd::ConfigChangeSimple);
                                         }
                                     }
                                 });
@@ -231,7 +241,7 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                                     )
                                     .changed()
                                 {
-                                    changed = true;
+                                    gui_out_mut.replace(GuiCmd::ConfigChangeSimple);
                                 };
 
                                 ui.label(format!("(0x{:04X})", bus_cfg.vendor_id));
@@ -245,7 +255,7 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                                     )
                                     .changed()
                                 {
-                                    changed = true;
+                                    gui_out_mut.replace(GuiCmd::ConfigChangeSimple);
                                 };
 
                                 ui.label(format!("(0x{:04X})", bus_cfg.product_id));
@@ -255,7 +265,7 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                                     .add(egui::DragValue::new(&mut bus_cfg.version).range(0..=0xFFFF).speed(1.0))
                                     .changed()
                                 {
-                                    changed = true;
+                                    gui_out_mut.replace(GuiCmd::ConfigChangeSimple);
                                 };
 
                                 ui.label(format!("(0x{:04X})", bus_cfg.version));
@@ -273,12 +283,14 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                     if let Some(ff) = self.virtual_device_force_feedback_info_mut() {
                         ui.separator();
                         ui.collapsing("Force feedback", |ui| {
-                            changed |= ff.draw_mut(&available_abs_ctls, ui);
+                            if let Some(out) = ff.draw_mut(&available_abs_ctls, ui) {
+                                gui_out_mut.replace(out);
+                            };
                         });
                     } else {
                         ui.separator();
                         if ui.button("Enable force feedback support").clicked() {
-                            changed = true;
+                            gui_out_mut.replace(GuiCmd::ConfigChangeSimple);
                             self.add_virtual_device_force_feedback_params();
                             self.add_special_force_feedback_controls();
                             if let Some(ff) = &mut self.virtual_device_force_feedback_info_mut() {
@@ -315,13 +327,18 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
 
                     ui.separator();
 
-                    changed |= self
+                    if self
                         .matcher_filter_mut()
-                        .is_some_and(|filter| filter.draw_mut(available_devices, ui));
+                        .is_some_and(|filter| filter.draw_mut(available_devices, ui))
+                    {
+                        gui_out_mut.replace(GuiCmd::ConfigChangeDriverRestart);
+                    };
                     ui.separator();
                     ui.horizontal(|ui| {
                         ui.collapsing("Grab sub-filter", |ui| {
-                            changed |= self.matcher_grab_mut().is_some_and(|mut v| v.draw_mut(available_devices, ui));
+                            if self.matcher_grab_mut().is_some_and(|mut v| v.draw_mut(available_devices, ui)) {
+                                gui_out_mut.replace(GuiCmd::ConfigChangeDriverRestart);
+                            };
                         }).header_response.on_hover_text(
                             "Grabbing will take matched devices and make them unavailable to other applications. \
                             Beware that changing this setting may disable your interaction with desktop until the program is terminated\
@@ -374,7 +391,7 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                                 .clicked()
                             {
                                 update_classification = true;
-                                gui_out = Some(GuiCmd::ControlMatcherRemove(GuiCmdControlMatcherRemove {
+                                gui_out_mut.replace(GuiCmd::ControlMatcherRemove(GuiCmdControlMatcherRemove {
                                     device_key: device_key.to_string(),
                                     control_key: cn.clone(),
                                 }));
@@ -385,7 +402,7 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                                 ui.separator();
                                 if c.draw_mut((), ui) {
                                     update_classification = true;
-                                    gui_out = Some(GuiCmd::ControlMatcherChange(GuiCmdControlMatcherChange {
+                                    gui_out_mut.replace(GuiCmd::ControlMatcherChange(GuiCmdControlMatcherChange {
                                         new_cm: ControlMatchers::Hid(c.clone()),
                                     }));
                                 }
@@ -398,7 +415,11 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                         && self.controls.insert(n, cm).is_none()
                     {
                         update_classification = true;
-                        changed = true;
+                        gui_out_mut.replace(if self.is_a_virtual() {
+                            GuiCmd::ConfigChangeSimple
+                        } else {
+                            GuiCmd::ConfigChangeDriverRestart
+                        });
                     }
 
                     if update_classification {
@@ -413,14 +434,6 @@ impl<'s> DrawEgui<'s> for HidDeviceCfg {
                 );
 
                 ui.separator();
-
-                gui_out = gui_out.or_else(|| {
-                    if changed {
-                        Some(GuiCmd::ConfigChangeDriverRestart)
-                    } else {
-                        None
-                    }
-                });
 
                 if gui_out.is_some() {
                     self.sanitize_inplace(());
