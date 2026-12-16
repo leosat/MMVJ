@@ -232,7 +232,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
                         self.get_in_interval(),
                     ));
 
-                    if let Ok(dynamic_srcs) = collect_and_cache_dyn_srcs(ui, self).try_lock() && !dynamic_srcs.is_empty() {
+                    if let Ok(dynamic_srcs) = collect_and_cache_dyn_srcs(ui, self, false).try_lock() && !dynamic_srcs.is_empty() {
                         ui.label("(+...)").on_hover_ui(|ui|
                             draw_dyn_value_refs_list(ui,
                                 dynamic_srcs.as_slice(),
@@ -260,7 +260,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
                         self.get_out_interval(),
                     ));
 
-                    if let Ok(dynamic_dsts) = collect_and_cache_dyn_dsts(ui, self).try_lock() && !dynamic_dsts.is_empty() {
+                    if let Ok(dynamic_dsts) = collect_and_cache_dyn_dsts(ui, self, false).try_lock() && !dynamic_dsts.is_empty() {
                         ui.label("(+...)").on_hover_ui(|ui|
                             draw_dyn_value_refs_list(ui,
                                 dynamic_dsts.as_slice(),
@@ -532,7 +532,7 @@ impl<'s> DrawEgui<'s> for TfmStepCfg {
                                 );
 
                                 ui.label(srcs_txt);
-                                if let Ok(dynamic_srcs) = collect_and_cache_dyn_srcs(ui, self).try_lock()
+                                if let Ok(dynamic_srcs) = collect_and_cache_dyn_srcs(ui, self, true).try_lock()
                                     && !dynamic_srcs.is_empty()
                                 {
                                     ui.label(gui_style.tfm_io_info_decorate("(+...)".into(), self.is_enabled()))
@@ -546,7 +546,7 @@ impl<'s> DrawEgui<'s> for TfmStepCfg {
                                 }
 
                                 ui.label(dst_txt);
-                                if let Ok(dynamic_dsts) = collect_and_cache_dyn_dsts(ui, self).try_lock()
+                                if let Ok(dynamic_dsts) = collect_and_cache_dyn_dsts(ui, self, true).try_lock()
                                     && !dynamic_dsts.is_empty()
                                 {
                                     ui.label(gui_style.tfm_io_info_decorate("(+...)".into(), self.is_enabled()))

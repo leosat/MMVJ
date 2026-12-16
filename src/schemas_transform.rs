@@ -2001,31 +2001,42 @@ bitflags! {
 pub(crate) fn collect_dynamic_value_matchers(
     root: &impl Traversable,
     filter: impl Fn(DynValFilter) -> bool,
+    include_disabled: bool,
 ) -> Vec<DynValueRefs> {
     struct Collect<'a> {
         filter: &'a dyn Fn(DynValFilter) -> bool,
         ctx: DynValFilter,
         collected: Vec<DynValueRefs>,
+        include_disabled: bool,
+        is_disabled: usize,
     }
     impl traversable::Visitor for Collect<'_> {
         type Break = ();
 
         fn enter(&mut self, this: &dyn core::any::Any) -> std::ops::ControlFlow<Self::Break> {
-            if this.is::<ValueXrcs>() {
-                self.ctx.insert(DynValFilter::Src | DynValFilter::Dst);
-            } else if this.is::<ValueSrcs>() {
-                self.ctx.insert(DynValFilter::Src);
-            } else if this.is::<ValueDsts>() {
-                self.ctx.insert(DynValFilter::Dst);
-            } else if this.is::<VariableRef>() {
-                self.ctx.insert(DynValFilter::Var);
-            } else if this.is::<DeviceControlMatcherRef>() {
-                self.ctx.insert(DynValFilter::Control);
+            if let Some(s) = this.downcast_ref::<TfmStepCfg>() {
+                self.is_disabled = self.is_disabled.wrapping_add((!s.is_enabled()).into());
+            } else if self.include_disabled || (!self.include_disabled && self.is_disabled == 0) {
+                if this.is::<ValueXrcs>() {
+                    self.ctx.insert(DynValFilter::Src | DynValFilter::Dst);
+                } else if this.is::<ValueSrcs>() {
+                    self.ctx.insert(DynValFilter::Src);
+                } else if this.is::<ValueDsts>() {
+                    self.ctx.insert(DynValFilter::Dst);
+                } else if this.is::<VariableRef>() {
+                    self.ctx.insert(DynValFilter::Var);
+                } else if this.is::<DeviceControlMatcherRef>() {
+                    self.ctx.insert(DynValFilter::Control);
+                }
             }
+
             std::ops::ControlFlow::Continue(())
         }
 
         fn leave(&mut self, this: &dyn core::any::Any) -> std::ops::ControlFlow<Self::Break> {
+            if let Some(s) = this.downcast_ref::<TfmStepCfg>() {
+                self.is_disabled = self.is_disabled.wrapping_sub((!s.is_enabled()).into());
+            }
             if let Some(dv) = this.downcast_ref::<DynValueRefs>() {
                 if (self.filter)(self.ctx) {
                     self.collected.push(dv.clone());
@@ -2050,6 +2061,8 @@ pub(crate) fn collect_dynamic_value_matchers(
         filter: &filter,
         ctx: Default::default(),
         collected: Vec::new(),
+        include_disabled,
+        is_disabled: 0,
     };
 
     let _ = root.traverse(&mut state);

@@ -106,7 +106,7 @@ impl<'s> DrawEgui<'s> for Mapping {
                         gui_out_mut.replace(out);
                     };
                 });
-                if let Ok(srcs) = collect_and_cache_dyn_srcs(ui, &self.transformation).try_lock()
+                if let Ok(srcs) = collect_and_cache_dyn_srcs(ui, &self.transformation, false).try_lock()
                     && !srcs.is_empty()
                 {
                     ui.separator();
@@ -127,7 +127,7 @@ impl<'s> DrawEgui<'s> for Mapping {
                         gui_out_mut.replace(out);
                     };
                 });
-                let dsts = collect_and_cache_dyn_dsts(ui, &self.transformation);
+                let dsts = collect_and_cache_dyn_dsts(ui, &self.transformation, false);
                 if let Ok(dsts) = dsts.try_lock()
                     && !dsts.is_empty()
                 {

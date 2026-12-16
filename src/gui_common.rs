@@ -431,24 +431,36 @@ pub(crate) fn clear_dynamic_targets_cache(ui: &mut egui::Ui) {
     })
 }
 
-pub(crate) fn collect_and_cache_dyn_srcs(ui: &egui::Ui, obj: &impl Traversable) -> Arc<Mutex<Vec<DynValueRefs>>> {
+pub(crate) fn collect_and_cache_dyn_srcs(
+    ui: &egui::Ui,
+    obj: &impl Traversable,
+    include_disabled: bool,
+) -> Arc<Mutex<Vec<DynValueRefs>>> {
     ui.data_mut(|d| {
         get_or_create_dynamic_targets_cache(d)
             .entry(egui::Id::unique(obj as *const _).with("dynamic srcs"))
-            .or_insert(Arc::new(Mutex::new(collect_dynamic_value_matchers(obj, |ctx| {
-                ctx.contains(DynValFilter::Src)
-            }))))
+            .or_insert(Arc::new(Mutex::new(collect_dynamic_value_matchers(
+                obj,
+                |ctx| ctx.contains(DynValFilter::Src),
+                include_disabled,
+            ))))
             .clone()
     })
 }
 
-pub(crate) fn collect_and_cache_dyn_dsts(ui: &egui::Ui, obj: &impl Traversable) -> Arc<Mutex<Vec<DynValueRefs>>> {
+pub(crate) fn collect_and_cache_dyn_dsts(
+    ui: &egui::Ui,
+    obj: &impl Traversable,
+    include_disabled: bool,
+) -> Arc<Mutex<Vec<DynValueRefs>>> {
     ui.data_mut(|d| {
         get_or_create_dynamic_targets_cache(d)
             .entry(egui::Id::unique(obj as *const _).with("dynamic dsts"))
-            .or_insert(Arc::new(Mutex::new(collect_dynamic_value_matchers(obj, |ctx| {
-                ctx.contains(DynValFilter::Dst)
-            }))))
+            .or_insert(Arc::new(Mutex::new(collect_dynamic_value_matchers(
+                obj,
+                |ctx| ctx.contains(DynValFilter::Dst),
+                include_disabled,
+            ))))
             .clone()
     })
 }

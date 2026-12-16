@@ -383,9 +383,11 @@ impl<
                     .enumerate()
                     .filter(|(_, m)| *m.enabled)
                     .for_each(|(mapping_idx, mapping)| {
-                        collect_dynamic_value_matchers(mapping, |ctx| {
-                            ctx.contains(DynValFilter::Control | DynValFilter::Src)
-                        })
+                        collect_dynamic_value_matchers(
+                            mapping,
+                            |ctx| ctx.contains(DynValFilter::Control | DynValFilter::Src),
+                            false,
+                        )
                         .iter()
                         .map(|v| {
                             v.get_device_control_matcher_ref()
@@ -719,9 +721,11 @@ impl<
         cfg: &Config,
     ) {
         for (mapping_idx, mapping) in cfg.mappings.iter().enumerate().filter(|(_, m)| *m.enabled) {
-            for dyn_ref in
-                collect_dynamic_value_matchers(mapping, |ctx| ctx.contains(DynValFilter::Var | DynValFilter::Src))
-            {
+            for dyn_ref in collect_dynamic_value_matchers(
+                mapping,
+                |ctx| ctx.contains(DynValFilter::Var | DynValFilter::Src),
+                false,
+            ) {
                 if let DynValueRefs::Variable(var_ref) = dyn_ref
                     && !var_ref.triggers_mapping.is_always_off()
                 {
