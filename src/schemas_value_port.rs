@@ -8,8 +8,8 @@ use crate::schemas_common::{ObjId, WithRuntimeId};
 use crate::schemas_mapping::WithMappingTriggerPredicateMut;
 use crate::schemas_transform::TfmSeqCfg;
 use crate::schemas_value::{
-    AutoOrManual, InputValueMetadata, TfmValueData, ValueDsts, ValueEndpointIface, ValueSrcs, ValueXrcs,
-    WithDeviceControlMatcherRef, WithLastKnownIO, WithLastKnownIOSettable,
+    AutoOrManual, InputValueMetadata, TfmValueData, ValueDsts, ValueEndpointIface, ValueSrcs, ValueXrcs, VariableRef,
+    WithDeviceControlMatcherRef, WithLastKnownIO, WithLastKnownIOSettable, WithVariableRef,
 };
 use crate::tfm_exec::{TfmExecCtx, WithTfmExec, get_out_of_range_policy};
 use crate::{config::WithSelfSanitize, schemas_value::WithRelativity};
@@ -117,6 +117,18 @@ pub(crate) trait ValuePortIface: WithSelfSanitize + WithDeviceControlMatcherRef 
 
     fn port_inner_ref(&self) -> &Self::InnerT;
     fn port_inner_mut(&mut self) -> &mut Self::InnerT;
+}
+
+impl<InnerT, SanT, RemapT, TfmT> WithVariableRef for ValuePort<InnerT, SanT, RemapT, TfmT>
+where
+    InnerT: ValueEndpointIface,
+    SanT: PortSanPolicy<InnerT>,
+    RemapT: PortRemapPolicy<InnerT::ValueT>,
+    TfmT: TfmPolicyIface,
+{
+    fn get_variable_ref(&self) -> Option<&VariableRef> {
+        self.inner.get_variable_ref()
+    }
 }
 
 impl<InnerT, SanT, RemapT, TfmT> WithDeviceControlMatcherRef for ValuePort<InnerT, SanT, RemapT, TfmT>
@@ -913,6 +925,8 @@ where
                 base_num_to_base_int(self.inner.get_numeric_value().into()),
                 ctx,
             );
+        } else if let Some(var_ref) = self.get_variable_ref() {
+            ctx.variable_ref_write(var_ref, self.inner.get_numeric_value().into());
         }
     }
 
@@ -1049,6 +1063,12 @@ macro_rules! make_port_inner_nutype {
                 let ret = tmp.traverse_mut(visitor);
                 *self = $name::new(tmp);
                 ret
+            }
+        }
+
+        impl $crate::schemas_value::WithVariableRef for $name {
+            fn get_variable_ref(&self) -> Option<&$crate::schemas_value::VariableRef> {
+                self.as_ref().get_variable_ref()
             }
         }
 

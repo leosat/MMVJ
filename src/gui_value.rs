@@ -328,8 +328,7 @@ where
                 };
             } else {
                 // --------------------------
-                if port.get_device_control_matcher_ref().is_some() // TODO: variables are not yet driving mappings.
-                    && let Some(mapping_trigger) = port.port_inner_mut().triggers_mapping_pred_mut()
+                if let Some(mapping_trigger) = port.port_inner_mut().triggers_mapping_pred_mut()
                     && let Some(out) = mapping_trigger.draw_mut(gui_in, ui)
                 {
                     *gui_out_mut = Some(out);
@@ -791,7 +790,7 @@ pub(crate) fn draw_value_choice_iface_window(
                     *gui_out_mut = Some(DynValueRefs::Variable(crate::schemas_value::VariableRef {
                         variable_key: v.0.clone(),
                         variable: v.1.clone(),
-                        triggers_mapping: Default::default(),
+                        triggers_mapping: MappingTriggerPredicate::default_for_variable(),
                     }));
                 };
             }

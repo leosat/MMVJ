@@ -19,12 +19,12 @@ use crate::schemas_mapping::Mapping;
 #[cfg(feature = "midi")]
 use crate::schemas_midi::MidiMatcherCfg;
 use crate::schemas_transform::{DynValFilter, collect_dynamic_value_matchers};
-use crate::schemas_value::TfmValueData;
-use crate::schemas_value::ValueSrcs;
 use crate::schemas_value::WithNumericValue;
 use crate::schemas_value::{
     DeviceControlMatcherRef, ValueDsts, WithDeviceControlMatcherRef, WithLastKnownIOSettable, WithNumericValueSettable,
 };
+use crate::schemas_value::{DynValueRefs, TfmValueData};
+use crate::schemas_value::{ValueSrcs, VariableRef};
 
 use crate::schemas_value_port::ValuePortIface;
 use crate::stats::StatsIface;
@@ -57,12 +57,38 @@ const EMERGENCY_THROTTLE_TIMEOUT_RESET_AFTER_PROCESSED_EVENTS_NUM: usize = 10000
 const ROUTER_INDEX_RETAIN_ONLY_MAPPED_ENTRIES: bool = false;
 
 // ---------------------------------------------
+const MAX_VARIABLE_TRIGGER_CHAIN_DEPTH: u16 = 16;
+
+// -------------------------------------
+#[derive(Clone, Copy, Debug)]
+struct VariableUpdateEvent {
+    variable_id: ObjId,
+    #[allow(unused)]
+    value: BaseNumT,
+    sched_ctx: MappingSchedContext,
+    chain_depth: u16,
+}
+
+impl VariableUpdateEvent {
+    fn exceeds_chain_depth_limit(&self) -> bool {
+        self.chain_depth > MAX_VARIABLE_TRIGGER_CHAIN_DEPTH
+    }
+}
+
+// ---------------------------------------------
 #[derive(Debug, Default, Clone, PartialEq, PartialOrd)]
 pub(crate) enum MappingEngineCmd {
     LogNewMappingAppended,
     #[default]
     ResetBaseTickMappingsInfo,
     ReInitialize,
+}
+
+// ---------------------------------------------
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum RouterKey {
+    DeviceControl(ObjId, MappedCtls),
+    Variable(ObjId),
 }
 
 // ---------------------------------------------
@@ -181,10 +207,13 @@ pub(crate) struct MappingEngine<
     //  Mapping router algorithm index and runtime buffer.
     // ---
     #[allow(clippy::type_complexity)]
-    router_index_sysdev_and_ctl_type_to_cms_and_mappings:
-        HashMap<(ObjId, MappedCtls), (Vec<ControlMatchers>, Vec<Vec<usize>>)>,
+    router_index: HashMap<RouterKey, (Vec<ControlMatchers>, Vec<Vec<usize>>)>,
     rel_ctls: Vec<Arc<CachePadded<BaseAtomicIntNumT>>>,
     sched_queues: MappingEngineSchedQueues,
+    // ---
+    variable_events_tx: tokio::sync::mpsc::UnboundedSender<VariableUpdateEvent>,
+    variable_events_rx: tokio::sync::mpsc::UnboundedReceiver<VariableUpdateEvent>,
+    current_variable_chain_depth: u16,
     // ---
     #[cfg(feature = "lua")]
     lua: &'d mlua::Lua,
@@ -235,7 +264,7 @@ impl<
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum MappingSchedContext {
     Normal,
     BaseTick,
@@ -275,6 +304,8 @@ impl<
         #[cfg(feature = "midi")] midi_mgr: &'d Self::MidiManagerT,
         #[cfg(feature = "lua")] lua: &'d mlua::Lua,
     ) -> Result<Self> {
+        let (variable_events_tx, variable_events_rx) = tokio::sync::mpsc::unbounded_channel();
+
         Ok(Self {
             // ---
             running: false,
@@ -284,7 +315,7 @@ impl<
             // ---
             cfg,
             // ---
-            router_index_sysdev_and_ctl_type_to_cms_and_mappings: Default::default(),
+            router_index: Default::default(),
             rel_ctls: Default::default(),
             sched_queues: Default::default(),
             // ---
@@ -300,12 +331,16 @@ impl<
                 #[cfg(not(feature = "midi"))]
                 midi_mgr_placeholder: PhantomData,
             },
+            variable_events_tx,
+            variable_events_rx,
+            current_variable_chain_depth: 0,
         })
     }
 
     fn set_cfg(&mut self, cfg: Config) {
         self.cfg = cfg;
         self.rel_ctls_cache_reset();
+        self.drain_variable_events();
     }
 
     fn set_mappings(&mut self, mappings: &[Mapping]) {
@@ -327,10 +362,11 @@ impl<
 
         // +++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         self.sched_queues.clear();
-        self.router_index_sysdev_and_ctl_type_to_cms_and_mappings.clear();
+        self.router_index.clear();
         // +++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         self.base_tick_mappings_reset();
         self.rel_ctls_cache_reset();
+        self.drain_variable_events();
 
         // +++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         let mut info_sysdev_to_enabled_mappings: HashMap<ObjId, Vec<usize>> = Default::default();
@@ -393,8 +429,8 @@ impl<
 
                     for cm in dm.controls.values() {
                         let (cms, mappings) = self
-                            .router_index_sysdev_and_ctl_type_to_cms_and_mappings
-                            .entry((opened_device_id, cm.get_ctl_type()))
+                            .router_index
+                            .entry(RouterKey::DeviceControl(opened_device_id, cm.get_ctl_type()))
                             .or_default();
                         cms.push($cms_variant(cm.clone()));
                         collect_enabled_mappings_for_dmk_and_cm(
@@ -431,9 +467,11 @@ impl<
         }
 
         if ROUTER_INDEX_RETAIN_ONLY_MAPPED_ENTRIES {
-            self.router_index_sysdev_and_ctl_type_to_cms_and_mappings
-                .retain(|_, v| v.1.iter().any(|v| !v.is_empty()));
+            self.router_index.retain(|_, v| v.1.iter().any(|v| !v.is_empty()));
         }
+
+        //---------------
+        Self::router_index_add_variable_sources(&mut self.router_index, &self.cfg);
 
         for v in info_sysdev_to_enabled_mappings.values_mut() {
             v.sort();
@@ -442,14 +480,18 @@ impl<
 
         // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         info!(
-            "Mapping Router built. Mapped source devices: {}",
-            info_sysdev_to_enabled_mappings.len()
+            "Mapping Router built. Mapped source devices: {}, mapped variable sources: {}",
+            info_sysdev_to_enabled_mappings.len(),
+            self.router_index
+                .keys()
+                .filter(|k| matches!(k, RouterKey::Variable(_)))
+                .count()
         );
 
         if self.debug.is_on() {
             let _ = fs::write(
                 format!("{}.mapping_router_debug.txt", crate::config::APP_NAME),
-                format!("{:#?}", self.router_index_sysdev_and_ctl_type_to_cms_and_mappings),
+                format!("{:#?}", self.router_index),
             );
         }
 
@@ -530,7 +572,10 @@ impl<
 
             select! {
             biased;
-            _ = mapping_ticker.tick(), if !is_reactive => self.process_and_run_mappings(MappingSchedContext::Normal),
+            _ = mapping_ticker.tick(), if !is_reactive => {
+                self.current_variable_chain_depth = 0;
+                self.process_and_run_mappings(MappingSchedContext::Normal)
+            },
             _ = async {
                 select! {
                     event = {#[cfg(feature = "midi")] {self.device_managers.midi_mgr.consume_any_opened_device_event()}
@@ -551,6 +596,12 @@ impl<
                                 },
                             None => { log::error!("HID manager connection is gone");
                             self.running = false; }},
+                    event = self.variable_events_rx.recv() =>
+                        if let Some(event) = event
+                            && self.on_variable_event(event)
+                        {
+                            update_mapped_events_dt_stat(&self.mapped_events_dt_stats);
+                        },
                 }
             } => {
                 (last_throttle_at_events_count, current_throttle_duration) = self
@@ -572,7 +623,10 @@ impl<
 
                 events_count = events_count.wrapping_add(1);
             },
-            _ = base_ticker.tick() => self.process_and_run_mappings(MappingSchedContext::BaseTick)
+            _ = base_ticker.tick() => {
+                    self.current_variable_chain_depth = 0;
+                    self.process_and_run_mappings(MappingSchedContext::BaseTick)
+                }
             }
 
             if DBG_MAIN_LOOP_TIMING {
@@ -660,6 +714,54 @@ impl<
     #[cfg(not(feature = "midi"))] MidiManagerT,
 > MappingEngine<'d, HidManagerT, MidiManagerT>
 {
+    fn router_index_add_variable_sources(
+        router_index: &mut HashMap<RouterKey, (Vec<ControlMatchers>, Vec<Vec<usize>>)>,
+        cfg: &Config,
+    ) {
+        for (mapping_idx, mapping) in cfg.mappings.iter().enumerate().filter(|(_, m)| *m.enabled) {
+            for dyn_ref in
+                collect_dynamic_value_matchers(mapping, |ctx| ctx.contains(DynValFilter::Var | DynValFilter::Src))
+            {
+                if let DynValueRefs::Variable(var_ref) = dyn_ref
+                    && !var_ref.triggers_mapping.is_always_off()
+                {
+                    let (cms, mappings) = router_index
+                        .entry(RouterKey::Variable(var_ref.variable.get_id()))
+                        .or_insert_with(|| (Vec::new(), vec![Vec::new()]));
+                    debug_assert!(cms.is_empty());
+                    mappings[0].push(mapping_idx);
+                }
+            }
+        }
+        for (key, (_, mappings)) in router_index.iter_mut() {
+            if matches!(key, RouterKey::Variable(_)) {
+                mappings[0].sort();
+                mappings[0].dedup();
+            }
+        }
+    }
+
+    fn route_variable_update_event(
+        event: &VariableUpdateEvent,
+        router_index: &HashMap<RouterKey, (Vec<ControlMatchers>, Vec<Vec<usize>>)>,
+        sched_queues: &mut MappingEngineSchedQueues,
+    ) -> bool {
+        if let Some((_, mappings)) = router_index.get(&RouterKey::Variable(event.variable_id))
+            && let Some(mappings) = mappings.first()
+            && !mappings.is_empty()
+        {
+            let sched_ctx = if event.sched_ctx.is_immediate() {
+                MappingSchedContext::Immediate
+            } else {
+                MappingSchedContext::Normal
+            };
+            sched_queues.mappings_by_ctx_mut(sched_ctx).extend(mappings);
+            true
+        } else {
+            false
+        }
+    }
+
     fn rel_ctls_cache_reset(&mut self) {
         let mut rel_ctls: Vec<_> = Default::default();
         self.cfg.devices.hid.iter().for_each(|d| {
@@ -677,11 +779,13 @@ impl<
     #[cfg(feature = "midi")]
     #[must_use]
     fn on_midi_event(&mut self, event: MidiDeviceEvent) -> bool {
+        self.current_variable_chain_depth = 0;
+
         let mut mapped = false;
-        if let Some((cms, mappings)) = self
-            .router_index_sysdev_and_ctl_type_to_cms_and_mappings
-            .get(&(event.device_id, event.data.message_type.into()))
-        {
+        if let Some((cms, mappings)) = self.router_index.get(&RouterKey::DeviceControl(
+            event.device_id,
+            event.data.message_type.into(),
+        )) {
             cms.iter()
                 .enumerate()
                 .filter(|(_, cm)| {
@@ -705,11 +809,32 @@ impl<
     }
 
     #[must_use]
+    fn on_variable_event(&mut self, event: VariableUpdateEvent) -> bool {
+        if branches::unlikely(event.exceeds_chain_depth_limit()) {
+            log::warn!(
+                "Variable-triggered mapping chain exceeded max depth of {MAX_VARIABLE_TRIGGER_CHAIN_DEPTH}, \
+                 dropping variable update event! Mappings likely form an execution cycle via variables, \
+                 check your mapping configuration (use `triggers_mapping: off` on variable sources to break cycles)."
+            );
+            return false;
+        }
+        self.current_variable_chain_depth = event.chain_depth;
+        Self::route_variable_update_event(&event, &self.router_index, &mut self.sched_queues)
+    }
+
+    fn drain_variable_events(&mut self) {
+        while self.variable_events_rx.try_recv().is_ok() {}
+        self.current_variable_chain_depth = 0;
+    }
+
+    #[must_use]
     fn on_hid_event(&mut self, event: HidDeviceEvent) -> bool {
+        self.current_variable_chain_depth = 0;
+
         let mut mapped = false;
         if let Some((cms, mappings)) = self
-            .router_index_sysdev_and_ctl_type_to_cms_and_mappings
-            .get(&(event.device_id, event.data.control_type))
+            .router_index
+            .get(&RouterKey::DeviceControl(event.device_id, event.data.control_type))
         {
             cms.iter().enumerate().for_each(|(cm_idx, cm)| {
                 cm.set_last_known_io(event.data.value);
@@ -818,6 +943,8 @@ impl<
             mapped_events_dt_stats: &self.mapped_events_dt_stats,
             debug: self.debug,
             debug_base_tick: self.debug_base_tick.into(),
+            variable_events_tx: &self.variable_events_tx,
+            variable_chain_depth: self.current_variable_chain_depth,
         };
 
         Self::run_mappings(exe_ctx, &self.cfg, &mut self.sched_queues, sched_ctx);
@@ -833,7 +960,7 @@ impl<
 
     #[allow(clippy::unnecessary_cast)]
     async fn emergency_throttling(
-        &self,
+        &mut self,
         mut last_throttle_at_events_count: usize,
         events_count: usize,
         mut current_throttle_duration: std::time::Duration,
@@ -848,6 +975,10 @@ impl<
                 if branches::unlikely(self.device_managers.hid_mgr.events_queue_is_full()) {
                     self.device_managers.hid_mgr.drain_events_queue();
                     return "Throttling by incoming HID events backlog (events queue is full)".into();
+                }
+                if branches::unlikely(self.variable_events_rx.len() > crate::config::MAX_DEVICE_EVENT_QUEUE_DEPTH) {
+                    while self.variable_events_rx.try_recv().is_ok() {}
+                    return "Throttling by variable update events backlog (events queue is over capacity)".into();
                 }
                 None
             }()
@@ -903,6 +1034,8 @@ pub(crate) struct MappingTfmExecCtx<
     lua: Option<&'m mlua::Lua>,
     debug: DebugLevel,
     debug_base_tick: DebugLevel,
+    variable_events_tx: &'m tokio::sync::mpsc::UnboundedSender<VariableUpdateEvent>,
+    variable_chain_depth: u16,
 }
 
 impl<
@@ -935,6 +1068,18 @@ impl<
 
     fn get_ff_y(&self, dk: &str) -> BaseNumT {
         self.device_managers.hid_mgr.ff_get_y_sum_symm_norm(dk)
+    }
+
+    fn variable_ref_write(&self, var_ref: &VariableRef, value: BaseNumT) {
+        let _ = self
+            .variable_events_tx
+            .send(VariableUpdateEvent {
+                variable_id: var_ref.variable.get_id(),
+                value,
+                sched_ctx: self.sched_ctx,
+                chain_depth: self.variable_chain_depth.saturating_add(1),
+            })
+            .inspect_err(|e| log::error!("{e}"));
     }
 
     fn device_control_matcher_ref_write(

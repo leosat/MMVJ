@@ -5,10 +5,8 @@ use crate::config::default_base_freq_hz;
 use crate::schemas_common::EnabledFlagCfg;
 use crate::schemas_common::ObjId;
 use crate::schemas_common::WithRuntimeId;
-use crate::schemas_transform::DynValFilter;
 use crate::schemas_transform::TfmSeqCfg;
 use crate::schemas_transform::TfmStepCfg;
-use crate::schemas_transform::collect_dynamic_value_matchers;
 use crate::schemas_value::AutoOrManual;
 use crate::schemas_value::ValueDsts;
 use crate::schemas_value::ValueEndpointIface;
@@ -26,7 +24,6 @@ use crossbeam_utils::CachePadded;
 use garde::Validate;
 use num_traits::Zero;
 use serde::{Deserialize, Serialize};
-use std::ops::Not;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use strum_macros::EnumIter;
@@ -436,12 +433,7 @@ impl WithSelfSanitize for Mapping {
                     ret |= matches!(s, TfmStepCfg::Script { .. });
                 }
                 ret
-            }) || collect_dynamic_value_matchers(self, |ctx| {
-                ctx.contains(DynValFilter::Var) /*&& ctx.contains(DynValFilter::Src)*/
-            })
-            .is_empty()
-            .not()
-                || self.src.port_inner_ref().is_static()
+            }) || self.src.port_inner_ref().is_static()
         }
     }
 
@@ -523,6 +515,14 @@ impl MappingTriggerPredicate {
 
     pub(crate) fn is_default(&self) -> bool {
         Self::default() == *self
+    }
+
+    pub(crate) fn default_for_variable() -> Self {
+        Self::Never
+    }
+
+    pub(crate) fn is_default_for_variable(&self) -> bool {
+        *self == Self::default_for_variable()
     }
 
     pub(crate) fn _evaluate(&self, value: BaseNumT, exe_ctx: &impl TfmExecCtx) -> bool {

@@ -29,6 +29,7 @@ use crate::schemas_transform::{
 
 use crate::schemas_value::DeviceControlMatcherRef;
 use crate::schemas_value::DynValueRefs;
+use crate::schemas_value::VariableRef;
 use crate::schemas_value::WithLastKnownIOSettable;
 use crate::schemas_value::WithNumericValue;
 use crate::schemas_value::{ValueDsts, WithNumInterval};
@@ -118,6 +119,8 @@ pub(crate) trait TfmExecCtx {
         ctx: &impl TfmExecCtx,
     ) {
     }
+
+    fn variable_ref_write(&self, _var_ref: &VariableRef, _value: BaseNumT) {}
 
     #[cfg(feature = "lua")]
     fn get_lua(&self) -> Option<&mlua::Lua> {

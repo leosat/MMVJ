@@ -56,6 +56,7 @@ pub(crate) trait ValueEndpointIface:
     + PartialOrd
     + WithRelativity
     + WithDeviceControlMatcherRef
+    + WithVariableRef
     + WithWritebackShadowing<LastActiveInputIdInT = usize, LastActiveInputIdOutT = Option<usize>>
     + WithNumInterval
     + WithNumIntervalSettable
@@ -327,6 +328,7 @@ impl WithWritebackShadowing for VariableCfg {
     }
 }
 
+// -------------------------------------
 #[derive(Default, Clone, Copy)]
 pub(crate) enum CfgSanitizeCtx {
     #[default]
@@ -430,7 +432,10 @@ impl WithNumInterval for VariableCfg {
 #[derive(JsonSchema, Debug, Clone, Deserialize, Serialize, TraversableMut, Traversable)]
 pub(crate) struct VariableRef {
     #[traverse(skip)]
-    #[serde(default, skip_serializing_if = "MappingTriggerPredicate::is_default")]
+    #[serde(
+        default = "MappingTriggerPredicate::default_for_variable",
+        skip_serializing_if = "MappingTriggerPredicate::is_default_for_variable"
+    )]
     pub(crate) triggers_mapping: MappingTriggerPredicate,
     #[traverse(skip)]
     #[serde(alias = "var")]
@@ -507,6 +512,51 @@ impl PartialOrd for VariableRef {
 }
 
 // -------------------------------------------------
+pub(crate) trait WithVariableRef {
+    fn get_variable_ref(&self) -> Option<&VariableRef>;
+}
+
+impl WithVariableRef for DynValueRefs {
+    fn get_variable_ref(&self) -> Option<&VariableRef> {
+        if let DynValueRefs::Variable(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+}
+
+impl WithVariableRef for ValueSrcs {
+    fn get_variable_ref(&self) -> Option<&VariableRef> {
+        if let Self::Dynamic(d) = self {
+            d.get_variable_ref()
+        } else {
+            None
+        }
+    }
+}
+
+impl WithVariableRef for ValueDsts {
+    fn get_variable_ref(&self) -> Option<&VariableRef> {
+        if let Self::Dynamic(d) = self {
+            d.get_variable_ref()
+        } else {
+            None
+        }
+    }
+}
+
+impl WithVariableRef for ValueXrcs {
+    fn get_variable_ref(&self) -> Option<&VariableRef> {
+        if let Self::Dynamic(d) = self {
+            d.get_variable_ref()
+        } else {
+            None
+        }
+    }
+}
+
+// -------------------------------------------------
 // #[allow(unused)]
 // pub(crate) type DeviceControlMatcherKey<'k> = (&'k str, &'k str);
 // pub(crate) trait WithDeviceControlMatcherKey {
@@ -578,14 +628,20 @@ impl _WithMappingTriggerPredicateEval for ValueSrcs {
 impl _WithMappingTriggerPredicateEval for DynValueRefs {
     fn eval_mapping_predicate(&self, exe_ctx: Option<&impl TfmExecCtx>) -> bool {
         match self {
-            crate::schemas_value::DynValueRefs::DeviceControlMatcher(dcm) => {
+            DynValueRefs::DeviceControlMatcher(d) => {
                 if let Some(ctx) = exe_ctx {
-                    dcm.triggers_mapping._evaluate(self.get_numeric_value(), ctx)
+                    d.triggers_mapping._evaluate(self.get_numeric_value(), ctx)
                 } else {
-                    dcm.triggers_mapping._evaluate(self.get_numeric_value(), &())
+                    d.triggers_mapping._evaluate(self.get_numeric_value(), &())
                 }
             }
-            crate::schemas_value::DynValueRefs::Variable(..) => false,
+            DynValueRefs::Variable(v) => {
+                if let Some(ctx) = exe_ctx {
+                    v.triggers_mapping._evaluate(self.get_numeric_value(), ctx)
+                } else {
+                    v.triggers_mapping._evaluate(self.get_numeric_value(), &())
+                }
+            }
         }
     }
 }
