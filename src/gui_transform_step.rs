@@ -291,7 +291,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
 
                         if changed {
                             self.recompute_metadata_and_sanitize_recursive(None);
-                            *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
+                            *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
                         }
                     }
                 });
@@ -344,7 +344,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
                     && let Some(step) = step_to_add.inner.flatten()
                 {
                     self.steps.push(step);
-                    *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
+                    *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
                 }
 
                 ui.data_mut(|d| d.insert_persisted(is_win_opened_egui_id, is_win_opened));
@@ -405,7 +405,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
                     } else {
                         self.steps.insert(*dst_obj_idx, dnd_job.lock().unwrap().step.clone());
                     }
-                    gui_out = gui_out.or(Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter)));
+                    gui_out = gui_out.or(Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize)));
                 }
             }
         }
@@ -414,7 +414,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
         if gui_out.is_some() {
             if let Some(GuiCmd::LocalItemRemove(idx)) = gui_out {
                 self.steps.remove(idx);
-                gui_out = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
+                gui_out = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
             }
 
             clear_dynamic_targets_cache(ui);
@@ -1120,7 +1120,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
 
         if let Some(src_to_remove) = source_to_remove {
             self.sources.remove(src_to_remove);
-            gui_out = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
+            gui_out = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
         }
 
         ui.separator();
@@ -1925,7 +1925,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
             self.edit_epoch += 1;
             gui_out = Some(GuiCmd::ConfigChangeSimple)
         } else if changed_settings_general {
-            gui_out = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter))
+            gui_out = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize))
         } else if changed_settings_simple {
             gui_out = Some(GuiCmd::ConfigChangeSimple)
         }

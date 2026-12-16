@@ -288,7 +288,7 @@ where
         GuiInValue::Edit(params) => {
             if let Some(new_target) = get_new_value_target(gui_in, ui) {
                 *port.port_inner_mut() = new_target.into();
-                return Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
+                return Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
             }
 
             gui_in.set_value_choice_ctx(None);
@@ -542,7 +542,7 @@ where
 
             if let Some(new_target) = get_new_value_target(gui_in, ui) {
                 *this = new_target.into();
-                return Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
+                return Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
             }
 
             ui.label(

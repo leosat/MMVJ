@@ -1091,7 +1091,7 @@ impl GuiMain {
                     }
                 }
                 self.cfg.mappings.sanitize_inplace(());
-                self.execute_gui_command(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter), ui)?;
+                self.execute_gui_command(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize), ui)?;
             }
             GuiCmd::DragAndDrop(..) | GuiCmd::LocalItemRemove(..) => {
                 log::error!(

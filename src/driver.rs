@@ -565,15 +565,15 @@ fn handle_cmd<HidManagerT: MappedHidManager, #[cfg(feature = "midi")] MidiManage
                     }
 
                     match action {
-                        MappingEngineCmd::_None => {
-                            log::debug!("Mapping update: simple");
+                        MappingEngineCmd::LogNewMappingAppended => {
+                            log::info!("New mapping added");
                         }
-                        MappingEngineCmd::UpdateMappingRouterBaseTickOnly => {
-                            log::debug!("Mapping update: update base tick info");
+                        MappingEngineCmd::ResetBaseTickMappingsInfo => {
+                            log::info!("Update base tick mappings info");
                             mapping_engine.base_tick_mappings_reset();
                         }
-                        MappingEngineCmd::UpdateMappingRouter => {
-                            log::debug!("Mapping update: update router info");
+                        MappingEngineCmd::ReInitialize => {
+                            log::info!("Re-initializing mapping engine");
                             let _ = mapping_engine.init();
                         }
                     }

@@ -59,10 +59,10 @@ const ROUTER_INDEX_RETAIN_ONLY_MAPPED_ENTRIES: bool = false;
 // ---------------------------------------------
 #[derive(Debug, Default, Clone, PartialEq, PartialOrd)]
 pub(crate) enum MappingEngineCmd {
-    _None,
+    LogNewMappingAppended,
     #[default]
-    UpdateMappingRouterBaseTickOnly,
-    UpdateMappingRouter,
+    ResetBaseTickMappingsInfo,
+    ReInitialize,
 }
 
 // ---------------------------------------------

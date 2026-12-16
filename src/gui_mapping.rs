@@ -84,8 +84,7 @@ impl<'s> DrawEgui<'s> for Mapping {
                     ui.separator();
                     ui.horizontal(|ui| {
                         if self.autorun.draw_mut("run on base tick", ui).is_some() {
-                            *gui_out_mut =
-                                Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouterBaseTickOnly));
+                            *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::ResetBaseTickMappingsInfo));
                         }
                     })
                     .response
@@ -184,7 +183,7 @@ impl crate::gui_main::GuiMain {
                         .on_hover_text("Create new mapping")
                         .clicked()
                     {
-                        self.submit_post_draw_cmd(GuiCmd::MappingChange(MappingEngineCmd::_None));
+                        self.submit_post_draw_cmd(GuiCmd::MappingChange(MappingEngineCmd::LogNewMappingAppended));
                         self.cfg.mappings.push(Mapping::default());
                         self.update_cfg_yaml();
                     };
@@ -197,7 +196,7 @@ impl crate::gui_main::GuiMain {
                     {
                         for m in &mut *self.cfg.mappings {
                             *m.enabled = false;
-                            *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
+                            *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
                         }
                     };
                     if !self.cfg.mappings.iter().all(|v| *v.enabled)
@@ -208,7 +207,7 @@ impl crate::gui_main::GuiMain {
                     {
                         for m in &mut *self.cfg.mappings {
                             *m.enabled = true;
-                            *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
+                            *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
                         }
                     };
                 });
@@ -283,7 +282,7 @@ impl crate::gui_main::GuiMain {
 
                             if ui.button(label).on_hover_text(on_hover_text).clicked() {
                                 *mapping.enabled = !*mapping.enabled;
-                                *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
+                                *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
                             }
                         }
 
@@ -357,7 +356,7 @@ impl crate::gui_main::GuiMain {
 
             if let Some(GuiCmd::LocalItemRemove(mapping_idx_to_remove)) = *gui_out_mut {
                 self.cfg.mappings.remove(mapping_idx_to_remove);
-                *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter))
+                *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize))
             }
 
             if let Some(cmd) = gui_out {
@@ -514,7 +513,7 @@ impl<'s> DrawEgui<'s> for MappingTriggerPredicate {
                                     .clicked()
                                 {
                                     *self = variant;
-                                    gui_out = Some(GuiCmd::MappingChange(MappingEngineCmd::UpdateMappingRouter));
+                                    gui_out = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
 
                                     if !self.is_custom() {
                                         return GuiAction::WindowClose;
