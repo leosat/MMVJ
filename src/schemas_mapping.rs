@@ -432,7 +432,7 @@ impl WithSelfSanitize for Mapping {
                 {
                     ret |= matches!(s, TfmStepCfg::Script { .. });
                 }
-                ret
+                s.is_enabled() && ret
             }) || self.src.port_inner_ref().is_static()
         }
     }
