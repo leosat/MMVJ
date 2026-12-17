@@ -480,12 +480,12 @@ impl WithRuntimeId for Mapping {
     EnumIter,
 )]
 #[serde(rename = "snake_case")]
-#[strum(serialize_all = "snake_case")]
+#[strum(serialize_all = "snake_case", ascii_case_insensitive)]
 pub(crate) enum MappingTriggerPredicate {
     #[default]
-    #[serde(alias = "on", alias = "active", alias = "drive")]
+    #[serde(rename = "yes", alias = "Always", alias = "true")]
     Always,
-    #[serde(alias = "off", alias = "passive", alias = "observe")]
+    #[serde(rename = "no", alias = "Never", alias = "false")]
     Never,
     // TODO: edge/level detection and other may go here.
     #[serde(skip /* TODO: not supported yet */, alias = "custom", alias = "conditional", alias = "drive_if")]
