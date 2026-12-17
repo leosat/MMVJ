@@ -517,14 +517,6 @@ impl MappingTriggerPredicate {
         Self::default() == *self
     }
 
-    pub(crate) fn default_for_variable() -> Self {
-        Self::Never
-    }
-
-    pub(crate) fn is_default_for_variable(&self) -> bool {
-        *self == Self::default_for_variable()
-    }
-
     pub(crate) fn _evaluate(&self, value: BaseNumT, exe_ctx: &impl TfmExecCtx) -> bool {
         match self {
             MappingTriggerPredicate::Always => true,

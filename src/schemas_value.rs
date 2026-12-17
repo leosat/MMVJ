@@ -433,8 +433,8 @@ impl WithNumInterval for VariableCfg {
 pub(crate) struct VariableRef {
     #[traverse(skip)]
     #[serde(
-        default = "MappingTriggerPredicate::default_for_variable",
-        skip_serializing_if = "MappingTriggerPredicate::is_default_for_variable"
+        default = "MappingTriggerPredicate::default",
+        skip_serializing_if = "MappingTriggerPredicate::is_default"
     )]
     pub(crate) triggers_mapping: MappingTriggerPredicate,
     #[traverse(skip)]

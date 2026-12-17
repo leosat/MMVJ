@@ -790,7 +790,7 @@ pub(crate) fn draw_value_choice_iface_window(
                     *gui_out_mut = Some(DynValueRefs::Variable(crate::schemas_value::VariableRef {
                         variable_key: v.0.clone(),
                         variable: v.1.clone(),
-                        triggers_mapping: MappingTriggerPredicate::default_for_variable(),
+                        triggers_mapping: Default::default(),
                     }));
                 };
             }
