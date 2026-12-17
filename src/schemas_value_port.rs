@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use crate::base_num::{BaseAtomicT, base_num_to_base_int};
 use crate::num_interval::NumIntervalValue;
 use crate::schemas_common::{ObjId, WithRuntimeId};
-use crate::schemas_mapping::WithMappingTriggerPredicateMut;
+use crate::schemas_mapping::{MappingTriggerPredicate, WithMappingTriggerPredicateMut};
 use crate::schemas_transform::TfmSeqCfg;
 use crate::schemas_value::{
     AutoOrManual, InputValueMetadata, TfmValueData, ValueDsts, ValueEndpointIface, ValueSrcs, ValueXrcs, VariableRef,
@@ -689,8 +689,13 @@ where
     TfmT: TfmPolicyIface,
 {
     type SanInputT = ();
-    fn sanitize_inplace(&mut self, _: Self::SanInputT) {
+    fn sanitize_inplace(&mut self, _: Self::SanInputT)
+    where
+        InnerT: for<'a> WithMappingTriggerPredicateMut<PredicateMutT<'a> = Option<&'a mut MappingTriggerPredicate>>,
+    {
         self.inner.writeback_shadowing_reset();
+
+        self.inner.sanitize_inplace(());
 
         self._port_identity_string = {
             let mut identity_string = self.port_inner_ref().value_identity();
@@ -1020,6 +1025,14 @@ macro_rules! make_port_inner_nutype {
                                 sanitize(with = $nutype_san)
                                 )]
         pub(crate) struct $name($inner);
+
+
+        impl $crate::config::WithSelfSanitize for $name {
+            type SanInputT = ();
+            fn sanitize_inplace(&mut self, _input: Self::SanInputT) {
+                self.as_mut().sanitize_inplace(())
+            }
+        }
 
         impl $crate::schemas_value_port::WithNumericValueSanitizerStatic for $name {
             fn sanitize_numeric_value_static(value: Self::ValueT) -> Self::ValueT {

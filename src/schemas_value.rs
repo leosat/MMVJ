@@ -65,7 +65,8 @@ pub(crate) trait ValueEndpointIface:
     + WithNumericValueSettable
     + WithNumericValueSanitizerStatic
     + WithNumIntervalSanitizerStatic
-    + WithMappingTriggerPredicateMut
+    + WithSelfSanitize<SanInputT = ()>
+    + for<'a> WithMappingTriggerPredicateMut<PredicateMutT<'a> = Option<&'a mut MappingTriggerPredicate>>
     + Serialize
     + for<'de> Deserialize<'de>
     + JsonSchema
@@ -975,8 +976,9 @@ impl WithMappingTriggerPredicateMut for ValueTargets {
     fn triggers_mapping_pred_mut(&mut self) -> Self::PredicateMutT<'_> {
         match self {
             ValueTargets::Src(s) => s.triggers_mapping_pred_mut(),
-            ValueTargets::Dst(d) => d.triggers_mapping_pred_mut(),
-            ValueTargets::Xrc(x) => x.triggers_mapping_pred_mut(),
+            // ValueTargets::Dst(..) | ValueTargets::Xrc(..) => None,
+            ValueTargets::Dst(d) => d.triggers_mapping_pred_mut(), // Mapping trigger predicate must only be
+            ValueTargets::Xrc(x) => x.triggers_mapping_pred_mut(), // structurally available on Src-s.
         }
     }
 }
@@ -988,7 +990,10 @@ impl WithMappingTriggerPredicateMut for ValueXrcs {
         Self: 's;
 
     fn triggers_mapping_pred_mut(&mut self) -> Self::PredicateMutT<'_> {
-        None
+        match self {
+            ValueXrcs::Sink(..) => None,
+            ValueXrcs::Dynamic(d) => Some(d.triggers_mapping_pred_mut()),
+        }
     }
 }
 
@@ -2108,6 +2113,38 @@ impl From<ValueTargets> for ValueDsts {
             },
         }
     }
+}
+
+// ----------------------
+
+impl WithSelfSanitize for ValueDsts {
+    type SanInputT = ();
+
+    fn sanitize_inplace(&mut self, _input: Self::SanInputT) {
+        // TODO?: move mapping trigger predicate on upper level so that dynmic
+        // value refs in XRC context would always be
+        if let Some(p) = self.triggers_mapping_pred_mut() {
+            *p = MappingTriggerPredicate::Never;
+        }
+    }
+}
+
+impl WithSelfSanitize for ValueXrcs {
+    type SanInputT = ();
+
+    fn sanitize_inplace(&mut self, _input: Self::SanInputT) {
+        // TODO?: move mapping trigger predicate on upper level so that dynmic
+        // value refs in XRC context would always be
+        if let Some(p) = self.triggers_mapping_pred_mut() {
+            *p = MappingTriggerPredicate::Never;
+        }
+    }
+}
+
+impl WithSelfSanitize for ValueSrcs {
+    type SanInputT = ();
+
+    fn sanitize_inplace(&mut self, _input: Self::SanInputT) {}
 }
 
 // impl TryFrom<ValueTargets> for ValueXrcs {

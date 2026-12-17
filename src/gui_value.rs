@@ -530,7 +530,6 @@ pub(crate) fn draw_egui_for_a_value<'s, ValueT>(
 where
     ValueT: 's,
     ValueT: ValueEndpointIface + From<ValueTargets>,
-    ValueT: WithMappingTriggerPredicateMut<PredicateMutT<'s> = Option<&'s mut MappingTriggerPredicate>>,
     NumInterval<<ValueT as WithNumericValue>::ValueT>:
         DrawEgui<'s, Out = bool, In = GuiInInterval<'s, <ValueT as WithNumericValue>::ValueT>>,
     <ValueT as WithNumericValue>::ValueT: eframe::emath::Numeric,
