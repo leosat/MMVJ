@@ -45,8 +45,8 @@ use tokio::select;
 use tokio::time::{MissedTickBehavior, interval};
 
 // ---------------------------------------------
-const EMERGENCY_THROTTLE_DURATION_SEC_INC: BaseNumT = 0.1 as BaseNumT;
-const EMERGENCY_THROTTLE_DURATION_SEC_MIN: BaseNumT = 0.01 as BaseNumT;
+const EMERGENCY_THROTTLE_DURATION_SEC_INC: BaseNumT = 0.3 as BaseNumT;
+const EMERGENCY_THROTTLE_DURATION_SEC_MIN: BaseNumT = 1.0 as BaseNumT;
 const EMERGENCY_THROTTLE_DURATION_SEC_MAX: BaseNumT = 15.0 as BaseNumT;
 const EMERGENCY_THROTTLE_TIMEOUT_RESET_AFTER_PROCESSED_EVENTS_NUM: usize = 10000;
 
@@ -1012,8 +1012,20 @@ impl<
                     ""
                 }
             );
-            log::warn!("{msg}");
-            println!("{msg}");
+
+            crate::status::GLOBAL_STATUS_HAY.set_status(
+                Status::new(
+                    crate::status::StatusKind::Misconfigured,
+                    crate::status::StatusRetentionPolicy::Temporary {
+                        expiring_at: std::time::Instant::now()
+                            + std::time::Duration::from_secs_f32(current_throttle_duration.as_secs_f32()),
+                    },
+                    msg,
+                ),
+                true,
+                &[GlobalLogAs::Warn, GlobalLogAs::ConsoleRaw],
+            );
+
             if events_count.wrapping_sub(last_throttle_at_events_count)
                 > EMERGENCY_THROTTLE_TIMEOUT_RESET_AFTER_PROCESSED_EVENTS_NUM
             {
