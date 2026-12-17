@@ -28,6 +28,7 @@ use crate::schemas_value::{ValueSrcs, VariableRef};
 
 use crate::schemas_value_port::ValuePortIface;
 use crate::stats::StatsIface;
+use crate::status::{GlobalLogAs, Status, WithStatusUtils};
 use crate::tfm_exec::{TfmExecCtx, WithTfmExec};
 use anyhow::Result;
 use crossbeam_utils::CachePadded;
@@ -815,10 +816,21 @@ impl<
     #[must_use]
     fn on_variable_event(&mut self, event: VariableUpdateEvent) -> bool {
         if branches::unlikely(event.exceeds_chain_depth_limit()) {
-            log::warn!(
-                "Variable-triggered mapping chain exceeded max depth of {MAX_VARIABLE_TRIGGER_CHAIN_DEPTH}, \
-                 dropping variable update event! Mappings likely form an execution cycle via variables, \
+            crate::status::GLOBAL_STATUS_HAY.set_status(
+                Status::new(
+                    crate::status::StatusKind::Misconfigured,
+                    crate::status::StatusRetentionPolicy::Interactive {
+                        acknowledged: false,
+                        post_ack_timeout: std::time::Duration::from_secs(1),
+                    },
+                    format!(
+                        "Variable-triggered mapping chain exceeded max depth of {MAX_VARIABLE_TRIGGER_CHAIN_DEPTH},
+                 dropping variable update event! Mappings likely form an execution cycle via variables,
                  check your mapping configuration (use `triggers_mapping: off` on variable sources to break cycles)."
+                    ),
+                ),
+                true,
+                &[GlobalLogAs::Warn, GlobalLogAs::ConsoleRaw],
             );
             return false;
         }

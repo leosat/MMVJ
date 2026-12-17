@@ -16,6 +16,7 @@ use crate::gui_common::{
 use crate::gui_common::{GuiCmdDeviceKeyRename, GuiCmdDeviceMatcherRemove};
 use crate::gui_device::GuiInDeviceCfg;
 use crate::gui_mapping::DndJobMoveTfmStep_Visitor;
+use crate::gui_status::draw_status_hay;
 use crate::gui_style::GUI_STYLE_DARK;
 use crate::gui_style::GUI_STYLE_GRAY_OUTLINED;
 use crate::gui_style::GUI_STYLE_LIGHT;
@@ -587,6 +588,11 @@ impl eframe::App for GuiMain {
                     .fill(ui.visuals().window_fill),
             )
             .show(ui, |ui| {
+                // -----------------------------------------------------
+
+                draw_status_hay(&crate::status::GLOBAL_STATUS_HAY, ui);
+
+                // -----------------------------------------------------
                 ui.horizontal(|ui| {
                     ui.separator();
                     if self.cfg.global.mode.draw_mut((), ui) {

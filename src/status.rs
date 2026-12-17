@@ -319,6 +319,16 @@ macro_rules! implement_status_for {
 #[allow(unused)]
 pub(crate) static GLOBAL_STATUS_HAY: LazyLock<StatusHayShared> = LazyLock::new(Default::default);
 
+impl WithStatus for LazyLock<StatusHayShared> {
+    type StatusT = Status;
+}
+impl WithStatusAccessor for LazyLock<StatusHayShared> {
+    type StatusAccessorT<'s> = StatusHaySharedAccessor<'s>;
+    fn status_hay_accessor(&self) -> Self::StatusAccessorT<'_> {
+        self.0.lock().unwrap()
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn test_status() {
