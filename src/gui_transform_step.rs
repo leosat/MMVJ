@@ -1092,16 +1092,20 @@ impl<'s> DrawEgui<'s> for ArithCfg {
                 ui.label(").clamp(");
             }
 
-            if self.out_interval.draw_mut(
-                GuiInInterval::Edit {
-                    max_range: MAX_SPAN_INTERVAL.make_range_inclusive(),
-                    from_label: "",
-                    to_label: "",
-                    sanitize_and_sort: true,
-                    truncate: false,
-                },
-                ui,
-            ) {
+            if self
+                .out_interval
+                .draw_mut(
+                    GuiInInterval::Edit {
+                        max_range: MAX_SPAN_INTERVAL.make_range_inclusive(),
+                        from_label: "",
+                        to_label: "",
+                        sanitize_and_sort: true,
+                        truncate: false,
+                    },
+                    ui,
+                )
+                .is_some()
+            {
                 self.out_interval = self.out_interval.make_manual();
                 gui_out = bool_to_simple_change_gui_cmd(true);
             };
@@ -1148,20 +1152,39 @@ impl<'s> DrawEgui<'s> for bool {
     }
 }
 
-impl<'s, InnerT, InnerDrawEguiIn> DrawEgui<'s> for AutoOrManual<InnerT>
+impl TryFrom<bool> for GuiCmd {
+    type Error = String;
+    fn try_from(value: bool) -> Result<Self, Self::Error> {
+        bool_to_simple_change_gui_cmd(value).ok_or("no change".into())
+    }
+}
+
+impl TryFrom<Option<GuiCmd>> for GuiCmd {
+    type Error = String;
+    fn try_from(value: Option<GuiCmd>) -> Result<Self, Self::Error> {
+        value.ok_or("no change".into())
+    }
+}
+
+impl<'s, InnerT, OutT, InnerDrawEguiIn> DrawEgui<'s> for AutoOrManual<InnerT>
 where
-    InnerT: Clone + Default + DrawEgui<'s, In = InnerDrawEguiIn, Out = Option<GuiCmd>>,
+    OutT: TryInto<GuiCmd>,
+    InnerT: Clone + Default + DrawEgui<'s, In = InnerDrawEguiIn, Out = OutT>,
 {
     type In = InnerDrawEguiIn;
-    type Out = <InnerT as DrawEgui<'s>>::Out;
+    type Out = Option<GuiCmd>;
 
     fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
-        let mut gui_out = self.inner_mut().draw_mut(gui_in, ui);
+        let mut gui_out = self.inner_mut().draw_mut(gui_in, ui).try_into().ok();
         if gui_out.is_some() {
             *self = self.clone().make_manual();
         }
         if self.is_manual() {
-            if ui.button("reset to auto").clicked() {
+            if ui
+                .button(egui_phosphor::regular::ARROW_COUNTER_CLOCKWISE)
+                .on_hover_text("reset to auto")
+                .clicked()
+            {
                 *self = self.clone().make_auto();
                 gui_out = bool_to_simple_change_gui_cmd(true);
             }

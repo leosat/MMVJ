@@ -11,7 +11,7 @@ use crate::mapping::MappingEngineCmd;
 use strum::IntoEnumIterator;
 
 use crate::schemas_common::WithRuntimeId;
-use crate::schemas_mapping::{Mapping, MappingTriggerPredicate};
+use crate::schemas_mapping::{Mapping, MappingAutorunModes, MappingTriggerPredicate};
 use crate::schemas_transform::TfmCfgDuplicateTreeWithNewState;
 use crate::schemas_transform::{TfmSeqCfg, TfmStepCfg};
 use std::any::Any;
@@ -80,17 +80,19 @@ impl<'s> DrawEgui<'s> for Mapping {
                     {
                         *gui_out_mut = bool_to_simple_change_gui_cmd(true);
                     };
-
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        if self.autorun.draw_mut("run on base tick", ui).is_some() {
-                            *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::ResetBaseTickMappingsInfo));
-                        }
-                    })
-                    .response
-                    .on_hover_text("e.g. when no user input");
                 });
                 ui.separator();
+
+                ui.horizontal(|ui| {
+                    if self.autorun.draw_mut((), ui).is_some() {
+                        *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
+                    }
+                })
+                .response
+                .on_hover_text("e.g. when no user input");
+
+                ui.separator();
+
                 // ----------------------------------
                 ui.horizontal(|ui| {
                     if let Some(out) = self.src.draw_mut(
@@ -539,5 +541,30 @@ impl<'s> DrawEgui<'s> for MappingTriggerPredicate {
         }
 
         gui_out
+    }
+}
+
+//--------------------------
+
+impl<'s> DrawEgui<'s> for MappingAutorunModes {
+    type In = ();
+    type Out = bool;
+
+    fn draw_mut(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
+        let mut changed = false;
+        ui.label("Autorun on: ");
+        changed |= ui
+            .selectable_value(self, Self::OnBaseTick, "base tick")
+            .on_hover_text("Will run on base tick and active input")
+            .changed();
+        changed |= ui
+            .selectable_value(self, Self::OnInit, "init")
+            .on_hover_text("Will run on init and active input")
+            .changed();
+        changed |= ui
+            .selectable_value(self, Self::Off, "off")
+            .on_hover_text("Will only run per active input")
+            .changed();
+        changed
     }
 }

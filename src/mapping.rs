@@ -533,7 +533,7 @@ impl<
             .mappings
             .iter()
             .enumerate()
-            .filter(|(_, mapping)| *mapping.enabled && *mapping.autorun)
+            .filter(|(_, mapping)| *mapping.enabled && mapping.autorun.is_on_base_tick())
             .for_each(|(idx, _)| self.sched_queues.base_tick.push(idx));
     }
 

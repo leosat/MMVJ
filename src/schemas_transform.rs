@@ -8,8 +8,8 @@ use crate::make_input_port_inner_nutype;
 use crate::relativity::Relativity;
 use crate::schemas_cfg::{_WithDescriptionMut, DescriptionCfg};
 use crate::schemas_value::{
-    AutoOrManual, InputValueMetadata, ValueXrcs, WithLastKnownIO, WithLastKnownIOSettable, WithNumericValue,
-    make_static_value_src,
+    AutoOrManual, InputValueMetadata, ValueEndpointIface, ValueXrcs, WithLastKnownIO, WithLastKnownIOSettable,
+    WithNumericValue, make_static_value_src,
 };
 use crate::schemas_value::{
     DeviceControlMatcherRef, DynValueRefs, ValueDsts, VariableRef, WithNumInterval, WithRelativityRef,
@@ -757,6 +757,28 @@ impl TfmStepCfg {
 }
 
 impl TfmStepCfg {
+    pub(crate) fn requires_base_tick(&self) -> bool {
+        match self {
+            TfmStepCfg::Sum(..)
+            | TfmStepCfg::Sub(..)
+            | TfmStepCfg::Mul(..)
+            | TfmStepCfg::Div(..)
+            | TfmStepCfg::VelocityToDisplacement(..)
+            | TfmStepCfg::Nop(..)
+            | TfmStepCfg::Invert(..)
+            | TfmStepCfg::Integrate(..)
+            | TfmStepCfg::Clamp(..)
+            | TfmStepCfg::Linear(..)
+            | TfmStepCfg::Smoothstep(..)
+            | TfmStepCfg::SCurve(..)
+            | TfmStepCfg::Exp(..)
+            | TfmStepCfg::SignedPower(..) => false,
+            // ---
+            TfmStepCfg::Steering(s) => s.requires_base_tick(),
+            TfmStepCfg::RaiseFall(..) | TfmStepCfg::Ema(..) | TfmStepCfg::OneEuro(..) | TfmStepCfg::Script(..) => true,
+        }
+    }
+
     pub(crate) fn is_enabled(&self) -> bool {
         *(match self {
             TfmStepCfg::Sum(s) | TfmStepCfg::Sub(s) | TfmStepCfg::Mul(s) | TfmStepCfg::Div(s) => s.enabled,
@@ -2223,6 +2245,10 @@ implement_status_for!(TfmSeqCfg, .status);
 //implement_status_for!(TfmSeqCfg, crate::status::GLOBAL_STATUS_HAY.0.lock().unwrap());
 
 impl TfmSeqCfg {
+    pub(crate) fn requires_base_tick(&self) -> bool {
+        self.steps.iter().any(|s| s.is_enabled() && s.requires_base_tick())
+    }
+
     pub(crate) fn skip_serializing(&self) -> bool {
         self.steps.is_empty() && self.in_meta.is_auto()
     }
@@ -2485,8 +2511,7 @@ pub(crate) struct SteeringCfg {
     /// `auto_center_along_force_feedback > 0`).
     #[serde(default)]
     #[garde(skip)]
-    pub(crate) auto_center_halflife:
-        ValuePort<SteeringAutocenterHalfLife, SanPolicyUseFromPortInner, RemapPolicyUserDefined>,
+    pub(crate) auto_center_halflife: SteeringAutocenterHalfLifePort,
 
     /// Allows autocentering to operate **alongside** active force feedback,
     /// scaled by this factor in [0, 1].
@@ -2536,6 +2561,16 @@ pub(crate) struct SteeringCfg {
 }
 
 impl SteeringCfg {
+    pub(crate) fn requires_base_tick(&self) -> bool {
+        (self.auto_center_halflife.port_inner_ref().value_is_static() && self.auto_center_halflife.is_enabled()
+            || !self.auto_center_halflife.port_inner_ref().value_is_static())
+            || self.integrated_user_input_transform.requires_base_tick()
+            || self
+                .force_feedback
+                .as_ref()
+                .is_some_and(|ff| ff.transformation.requires_base_tick())
+    }
+
     fn sanitize_inplace_epilogue(&mut self) {
         self.integrated_user_input_transform
             .recompute_metadata_and_sanitize_recursive(
@@ -2589,6 +2624,15 @@ make_input_port_inner_nutype!(
     san-doc: "Autocenter halflife must be >= 0 0",
     san-exe: |v: BaseNumT| {v.max(BaseNumT::ZERO)}
 );
+
+type SteeringAutocenterHalfLifePort =
+    ValuePort<SteeringAutocenterHalfLife, SanPolicyUseFromPortInner, RemapPolicyUserDefined>;
+
+impl SteeringAutocenterHalfLifePort {
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.port_get_numeric_value(None::<&()>) > 0.0 as BaseNumT
+    }
+}
 
 make_input_port_inner_nutype!(
     SteeringAutocenterAlongFfbCfg,

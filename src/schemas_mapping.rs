@@ -6,7 +6,6 @@ use crate::schemas_common::EnabledFlagCfg;
 use crate::schemas_common::ObjId;
 use crate::schemas_common::WithRuntimeId;
 use crate::schemas_transform::TfmSeqCfg;
-use crate::schemas_transform::TfmStepCfg;
 use crate::schemas_value::AutoOrManual;
 use crate::schemas_value::ValueDsts;
 use crate::schemas_value::ValueEndpointIface;
@@ -307,6 +306,73 @@ impl std::fmt::Display for Mapping {
 }
 
 // -------------------------------------------------
+impl From<bool> for MappingAutorunModes {
+    fn from(value: bool) -> Self {
+        match value {
+            true => Self::OnBaseTick,
+            false => Self::Off,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum MappingAutorunModesSerdeHelper {
+    Off,
+    OnInit,
+    OnBaseTick,
+    #[serde(untagged)]
+    Bool(bool),
+}
+
+impl From<MappingAutorunModesSerdeHelper> for MappingAutorunModes {
+    fn from(value: MappingAutorunModesSerdeHelper) -> Self {
+        match value {
+            MappingAutorunModesSerdeHelper::Bool(b) => b.into(),
+            MappingAutorunModesSerdeHelper::Off => MappingAutorunModes::Off,
+            MappingAutorunModesSerdeHelper::OnInit => MappingAutorunModes::OnInit,
+            MappingAutorunModesSerdeHelper::OnBaseTick => MappingAutorunModes::OnBaseTick,
+        }
+    }
+}
+
+#[derive(
+    Default,
+    Debug,
+    Clone,
+    Serialize,
+    Deserialize,
+    TraversableMut,
+    Traversable,
+    JsonSchema,
+    Validate,
+    EnumIter,
+    EnumString,
+    PartialEq,
+    PartialOrd,
+)]
+#[serde(from = "MappingAutorunModesSerdeHelper")]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case", ascii_case_insensitive)]
+pub(crate) enum MappingAutorunModes {
+    #[default]
+    Off,
+    OnInit,
+    OnBaseTick,
+}
+
+impl MappingAutorunModes {
+    #[allow(unused)]
+    pub(crate) fn is_off(&self) -> bool {
+        matches!(self, Self::Off)
+    }
+    pub(crate) fn _is_on_init(&self) -> bool {
+        matches!(self, Self::OnInit)
+    }
+    pub(crate) fn is_on_base_tick(&self) -> bool {
+        matches!(self, Self::OnBaseTick)
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, TraversableMut, Traversable, JsonSchema, Validate)]
 pub(crate) struct Mapping {
@@ -329,6 +395,15 @@ pub(crate) struct Mapping {
     pub(crate) name: String,
     #[garde(skip)]
     #[traverse(skip)]
+    #[serde(
+        default,
+        alias = "run_on_base_tick",
+        alias = "run_on_idle",
+        skip_serializing_if = "AutoOrManual::is_auto"
+    )]
+    pub(crate) autorun: AutoOrManual<MappingAutorunModes>,
+    #[garde(skip)]
+    #[traverse(skip)]
     #[serde(default, skip_serializing_if = "EnabledFlagCfg::is_default")]
     pub(crate) enabled: EnabledFlagCfg,
     #[serde(rename = "src", alias = "source")]
@@ -341,15 +416,6 @@ pub(crate) struct Mapping {
     #[garde(dive)]
     #[serde(skip_serializing_if = "TfmSeqCfg::skip_serializing")]
     pub(crate) transformation: TfmSeqCfg,
-    #[garde(skip)]
-    #[traverse(skip)]
-    #[serde(
-        default,
-        alias = "run_on_base_tick",
-        alias = "run_on_idle",
-        skip_serializing_if = "AutoOrManual::is_auto"
-    )]
-    pub(crate) autorun: AutoOrManual<bool>,
 }
 
 impl PartialEq for Mapping {
@@ -419,21 +485,11 @@ impl WithSelfSanitize for Mapping {
             )));
 
         if self.autorun.is_auto() {
-            *self.autorun = self.transformation.steps.iter().any(|s| {
-                #[allow(unused_mut)]
-                let mut ret = matches!(
-                    s,
-                    TfmStepCfg::Steering { .. }
-                        | TfmStepCfg::RaiseFall { .. }
-                        | TfmStepCfg::Ema { .. }
-                        | TfmStepCfg::OneEuro { .. }
-                );
-                #[cfg(feature = "scripting")]
-                {
-                    ret |= matches!(s, TfmStepCfg::Script { .. });
-                }
-                s.is_enabled() && ret
-            }) || self.src.port_inner_ref().is_static()
+            if self.transformation.requires_base_tick() {
+                *self.autorun = MappingAutorunModes::OnBaseTick;
+            } else {
+                *self.autorun = MappingAutorunModes::Off;
+            }
         }
     }
 
@@ -442,7 +498,7 @@ impl WithSelfSanitize for Mapping {
 
 impl Mapping {
     pub(crate) fn requires_base_tick(&self) -> bool {
-        *self.autorun
+        self.autorun.is_on_base_tick()
     }
 }
 
