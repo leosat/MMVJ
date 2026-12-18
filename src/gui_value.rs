@@ -328,10 +328,20 @@ where
                 };
             } else {
                 // --------------------------
-                if let Some(mapping_trigger) = port.port_inner_mut().triggers_mapping_pred_mut()
-                    && let Some(out) = mapping_trigger.draw_mut(gui_in, ui)
-                {
-                    *gui_out_mut = Some(out);
+                let is_xrc = port.port_inner_ref().value_is_xrc();
+                if let Some(mapping_trigger) = port.port_inner_mut().triggers_mapping_pred_mut() {
+                    ui.scope(|ui| {
+                        if is_xrc {
+                            ui.horizontal(|ui| {
+                                ui.disable();
+                                mapping_trigger.draw_mut(gui_in, ui)
+                            })
+                            .response
+                            .on_hover_text("Destination-source (xrc) ports can not drive mappings execution");
+                        } else if let Some(out) = mapping_trigger.draw_mut(gui_in, ui) {
+                            *gui_out_mut = Some(out);
+                        }
+                    });
                 }
 
                 let mut draw_value_port_editor = |ui: &mut egui::Ui, port: &mut PortT| {
