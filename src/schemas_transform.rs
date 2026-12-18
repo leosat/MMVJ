@@ -775,7 +775,11 @@ impl TfmStepCfg {
             | TfmStepCfg::SignedPower(..) => false,
             // ---
             TfmStepCfg::Steering(s) => s.requires_base_tick(),
-            TfmStepCfg::RaiseFall(..) | TfmStepCfg::Ema(..) | TfmStepCfg::OneEuro(..) | TfmStepCfg::Script(..) => true,
+            TfmStepCfg::Ema(s) => s.requires_base_tick(),
+            TfmStepCfg::OneEuro(s) => s.requires_base_tick(),
+            TfmStepCfg::RaiseFall(..) => true,
+            #[cfg(feature = "scripting")]
+            TfmStepCfg::Script(..) => true,
         }
     }
 
@@ -1369,6 +1373,13 @@ make_input_port_inner_nutype!(
 );
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++
+impl EmaCfg {
+    pub(crate) fn requires_base_tick(&self) -> bool {
+        !self
+            .gating_mode_ref()
+            .is_some_and(|g| self.common_state_ref().is_in_relative() && g.is_gated_on_relative_idle())
+    }
+}
 
 impl TfmCfgDuplicateWithNewState for EmaCfg {
     fn duplicate_with_new_state(&self) -> Self {
@@ -1510,6 +1521,14 @@ make_input_port_inner_nutype!(
     san-doc: "Velocity cut off is ensured to be > 0.0",
     san-exe: |v: BaseNumT| {v.max(BaseNumT::EPSILON)}
 );
+
+impl OneEuroFilterCfg {
+    pub(crate) fn requires_base_tick(&self) -> bool {
+        !self
+            .gating_mode_ref()
+            .is_some_and(|g| self.common_state_ref().is_in_relative() && g.is_gated_on_relative_idle())
+    }
+}
 
 impl TfmCfgDuplicateWithNewState for OneEuroFilterCfg {
     fn duplicate_with_new_state(&self) -> Self {
