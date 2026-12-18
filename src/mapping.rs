@@ -151,6 +151,7 @@ struct MappingEngineSchedQueues {
     immediate: Vec<usize>,
     base_tick: Vec<usize>,
     normal: Vec<usize>,
+    init: Vec<usize>,
 }
 
 impl MappingEngineSchedQueues {
@@ -173,6 +174,7 @@ impl MappingEngineSchedQueues {
             MappingSchedContext::BaseTick => &mut self.base_tick,
             MappingSchedContext::Normal => &mut self.normal,
             MappingSchedContext::Immediate => &mut self.immediate,
+            MappingSchedContext::Init => &mut self.init,
         }
     }
 
@@ -181,6 +183,7 @@ impl MappingEngineSchedQueues {
             MappingSchedContext::BaseTick => &self.base_tick,
             MappingSchedContext::Normal => &self.normal,
             MappingSchedContext::Immediate => &self.immediate,
+            MappingSchedContext::Init => &self.init,
         }
     }
 
@@ -267,6 +270,7 @@ impl<
 
 #[derive(Clone, Copy, Debug)]
 enum MappingSchedContext {
+    Init,
     Normal,
     BaseTick,
     Immediate,
@@ -366,6 +370,7 @@ impl<
         self.router_index.clear();
         // +++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         self.base_tick_mappings_reset();
+        self.init_tick_mappings_reset();
         self.rel_ctls_cache_reset();
         self.drain_variable_events();
 
@@ -524,17 +529,21 @@ impl<
                     })
             });
 
+        // ----------------------------
+        self.process_and_run_mappings(MappingSchedContext::Init);
+
         Ok(())
     }
 
     fn base_tick_mappings_reset(&mut self) {
-        self.sched_queues.base_tick.clear();
-        self.cfg
+        self.sched_queues.base_tick = self
+            .cfg
             .mappings
             .iter()
             .enumerate()
             .filter(|(_, mapping)| *mapping.enabled && mapping.autorun.is_on_base_tick())
-            .for_each(|(idx, _)| self.sched_queues.base_tick.push(idx));
+            .map(|(idx, _)| idx)
+            .collect::<_>();
     }
 
     async fn run(&mut self) {
@@ -717,6 +726,17 @@ impl<
     #[cfg(not(feature = "midi"))] MidiManagerT,
 > MappingEngine<'d, HidManagerT, MidiManagerT>
 {
+    fn init_tick_mappings_reset(&mut self) {
+        self.sched_queues.init = self
+            .cfg
+            .mappings
+            .iter()
+            .enumerate()
+            .filter(|(_, mapping)| *mapping.enabled && mapping.autorun.is_on_init())
+            .map(|(idx, _)| idx)
+            .collect::<_>();
+    }
+
     fn router_index_add_variable_sources(
         router_index: &mut HashMap<RouterKey, (Vec<ControlMatchers>, Vec<Vec<usize>>)>,
         cfg: &Config,

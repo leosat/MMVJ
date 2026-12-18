@@ -366,7 +366,7 @@ impl MappingAutorunModes {
     pub(crate) fn is_off(&self) -> bool {
         matches!(self, Self::Off)
     }
-    pub(crate) fn _is_on_init(&self) -> bool {
+    pub(crate) fn is_on_init(&self) -> bool {
         matches!(self, Self::OnInit)
     }
     pub(crate) fn is_on_base_tick(&self) -> bool {
