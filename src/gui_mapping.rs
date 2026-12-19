@@ -95,6 +95,16 @@ impl<'s> DrawEgui<'s> for Mapping {
 
                 // ----------------------------------
                 ui.horizontal(|ui| {
+                    if let Ok(srcs) = collect_and_cache_dyn_srcs(ui, &self.transformation, false).try_lock()
+                        && !srcs.is_empty()
+                    {
+                        ui.label(egui::RichText::new("Sources: (...) + ").strong())
+                            .on_hover_ui(|ui| {
+                                draw_dyn_value_refs_list(ui, srcs.as_slice(), "in-pipeline dynamic sources")
+                            });
+                    } else {
+                        ui.label(egui::RichText::new("Source:").strong());
+                    }
                     if let Some(out) = self.src.draw_mut(
                         GuiInValue::Edit(GuiInValueEditParams {
                             allow_interval_edit: true,
@@ -108,14 +118,16 @@ impl<'s> DrawEgui<'s> for Mapping {
                         gui_out_mut.replace(out);
                     };
                 });
-                if let Ok(srcs) = collect_and_cache_dyn_srcs(ui, &self.transformation, false).try_lock()
-                    && !srcs.is_empty()
-                {
-                    ui.separator();
-                    draw_dyn_value_refs_list(ui, srcs.as_slice(), "in-pipeline dynamic sources");
-                }
                 ui.separator();
                 ui.horizontal(|ui| {
+                    if let Ok(dsts) = collect_and_cache_dyn_dsts(ui, &self.transformation, false).try_lock()
+                        && !dsts.is_empty()
+                    {
+                        ui.label(egui::RichText::new("Destinations: (...) +").strong())
+                            .on_hover_ui(|ui| draw_dyn_value_refs_list(ui, &dsts, "in-pipeline dynamic destinations"));
+                    } else {
+                        ui.label(egui::RichText::new("Destination: ").strong());
+                    }
                     if let Some(out) = self.dst.draw_mut(
                         GuiInValue::Edit(GuiInValueEditParams {
                             allow_interval_edit: true,
@@ -129,13 +141,6 @@ impl<'s> DrawEgui<'s> for Mapping {
                         gui_out_mut.replace(out);
                     };
                 });
-                let dsts = collect_and_cache_dyn_dsts(ui, &self.transformation, false);
-                if let Ok(dsts) = dsts.try_lock()
-                    && !dsts.is_empty()
-                {
-                    ui.separator();
-                    draw_dyn_value_refs_list(ui, &dsts, "in-pipeline dynamic destinations");
-                }
                 ui.separator();
                 ui.collapsing(
                     gui_style.tfm_big_title_decorate(egui::RichText::new("Transformation")),
