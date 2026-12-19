@@ -446,14 +446,19 @@ pub(crate) struct VelocityToDisplacementCfg {
     pub(crate) multiplier: ValuePort<V2DMultiplier, SanPolicyNone, RemapPolicyUserDefined, TfmPolicyDisabled>,
     #[traverse(skip)]
     #[serde(
-        default = "default_symm_unit_interval",
+        default = "default_velocity_to_displacement_out_interval",
+        skip_serializing_if = "AutoOrManual::is_auto",
         alias = "output_interval",
         alias = "output_range",
         alias = "out_interval",
         rename = "out_range"
     )]
     #[garde(skip)]
-    pub(crate) out_interval: NumInterval<BaseNumT>,
+    pub(crate) out_interval: AutoOrManual<NumInterval<BaseNumT>>,
+}
+
+fn default_velocity_to_displacement_out_interval() -> AutoOrManual<NumInterval<BaseNumT>> {
+    SYMM_UNIT_INTERVAL.into()
 }
 
 make_input_port_inner_nutype!(
@@ -488,12 +493,16 @@ impl WithSelfSanitize for VelocityToDisplacementCfg {
     type SanInputT = ();
 
     fn sanitize_inplace(&mut self, _input: Self::SanInputT) {
-        let out_interval = self.out_interval;
+        if self.out_interval.is_auto() {
+            *self.out_interval = *default_velocity_to_displacement_out_interval();
+        }
+        let out_interval = *self.out_interval;
         self.common_state_mut().set_out_interval(out_interval);
         self.common_state_mut().set_out_relativity(Relativity::Rel);
     }
 }
 
+#[allow(unused)]
 const fn default_symm_unit_interval() -> NumInterval<BaseNumT> {
     SYMM_UNIT_INTERVAL
 }

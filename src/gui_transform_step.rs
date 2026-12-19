@@ -1211,17 +1211,20 @@ impl<'s> DrawEgui<'s> for VelocityToDisplacementCfg {
         ui.separator();
         ui.horizontal(|ui| {
             ui.label("Remap to output range:");
-            if self.out_interval.draw_mut(
-                GuiInInterval::Edit {
-                    max_range: MAX_SPAN_INTERVAL.make_range_inclusive(),
-                    from_label: "",
-                    to_label: "",
-                    sanitize_and_sort: true,
-                    truncate: false,
-                },
+            if let Some(out) = self.out_interval.draw_mut(
+                (
+                    None,
+                    GuiInInterval::Edit {
+                        max_range: MAX_SPAN_INTERVAL.make_range_inclusive(),
+                        from_label: "",
+                        to_label: "",
+                        sanitize_and_sort: true,
+                        truncate: false,
+                    },
+                ),
                 ui,
             ) {
-                gui_out = bool_to_simple_change_gui_cmd(true);
+                gui_out = Some(out);
             };
         });
         gui_out
