@@ -156,16 +156,11 @@ struct MappingEngineSchedQueues {
 
 impl MappingEngineSchedQueues {
     fn unschedule_spare_base_tick_mappings(&mut self) {
+        debug_assert!(self.immediate.is_empty());
         self.base_tick.iter().copied().for_each(|base_tick_mapping_idx| {
-            self.normal = self
-                .normal
+            self.normal
                 .extract_if(.., |idx| *idx == base_tick_mapping_idx)
-                .collect::<_>();
-            debug_assert!(self.immediate.is_empty());
-            // self.immediate = self
-            //     .immediate
-            //     .extract_if(.., |idx| *idx == base_tick_mapping_idx)
-            //     .collect::<_>();
+                .for_each(drop);
         });
     }
 
@@ -189,8 +184,9 @@ impl MappingEngineSchedQueues {
 
     fn clear(&mut self) {
         self.immediate.clear();
-        self.normal.clear();
         self.base_tick.clear();
+        self.normal.clear();
+        self.init.clear();
     }
 }
 
@@ -585,6 +581,7 @@ impl<
             select! {
             biased;
             _ = mapping_ticker.tick(), if !is_reactive => {
+                debug_assert!(self.sched_queues.immediate.is_empty());
                 self.current_variable_chain_depth = 0;
                 self.process_and_run_mappings(MappingSchedContext::Normal)
             },
