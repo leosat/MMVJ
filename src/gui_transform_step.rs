@@ -890,7 +890,7 @@ impl<'s> DrawEgui<'s> for EmaCfg {
         });
         if self.common_state_ref().is_in_relative() {
             ui.separator();
-            gui_out = gui_out.or(ui.horizontal(|ui| self.gating.draw_mut(true, ui)).inner);
+            gui_out = gui_out.or(ui.horizontal(|ui| self.gating.draw_mut((None, true), ui)).inner);
         }
         gui_out
     }
@@ -953,7 +953,7 @@ impl<'s> DrawEgui<'s> for LinearCfg {
         ui.horizontal(|ui| {
             changed |= self
                 .center_symmetric
-                .draw_mut("Apply symmetrically around center of the value interval", ui)
+                .draw_mut((None, "Apply symmetrically around center of the value interval"), ui)
                 .is_some();
         });
         bool_to_simple_change_gui_cmd(changed)
@@ -977,7 +977,7 @@ impl<'s> DrawEgui<'s> for SCurveCfg {
         ui.horizontal(|ui| {
             changed |= self
                 .center_symmetric
-                .draw_mut("Apply symmetrically around center of the value interval", ui)
+                .draw_mut((None, "Apply symmetrically around center of the value interval"), ui)
                 .is_some();
         });
         bool_to_simple_change_gui_cmd(changed)
@@ -1000,7 +1000,7 @@ impl<'s> DrawEgui<'s> for NormExpCfg {
         ui.horizontal(|ui| {
             changed |= self
                 .center_symmetric
-                .draw_mut("Apply symmetrically around center of the value interval", ui)
+                .draw_mut((None, "Apply symmetrically around center of the value interval"), ui)
                 .is_some();
         });
         if changed {
@@ -1027,7 +1027,7 @@ impl<'s> DrawEgui<'s> for SignedPowerCfg {
         ui.horizontal(|ui| {
             changed |= self
                 .center_symmetric
-                .draw_mut("Apply symmetrically around center of the value interval", ui)
+                .draw_mut((None, "Apply symmetrically around center of the value interval"), ui)
                 .is_some();
         });
         bool_to_simple_change_gui_cmd(changed)
@@ -1092,9 +1092,9 @@ impl<'s> DrawEgui<'s> for ArithCfg {
                 ui.label(").clamp(");
             }
 
-            if self
-                .out_interval
-                .draw_mut(
+            if let Some(out) = self.out_interval.draw_mut(
+                (
+                    Some("reset to input range".into()),
                     GuiInInterval::Edit {
                         max_range: MAX_SPAN_INTERVAL.make_range_inclusive(),
                         from_label: "",
@@ -1102,18 +1102,11 @@ impl<'s> DrawEgui<'s> for ArithCfg {
                         sanitize_and_sort: true,
                         truncate: false,
                     },
-                    ui,
-                )
-                .is_some()
-            {
-                self.out_interval = self.out_interval.make_manual();
-                gui_out = bool_to_simple_change_gui_cmd(true);
+                ),
+                ui,
+            ) {
+                gui_out = Some(out);
             };
-
-            if self.out_interval.is_manual() && ui.button(" (reset to input range) ").clicked() {
-                self.out_interval = self.out_interval.make_auto();
-                gui_out = bool_to_simple_change_gui_cmd(true);
-            }
 
             ui.label(egui::RichText::new(format!(
                 ") {} {}",
@@ -1131,7 +1124,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
         ui.horizontal(|ui| {
             ui.label("Output relativity: ")
                 .on_hover_text("... either set manually or automatically relative if any operand is relative");
-            if let Some(out) = self.out_relativity.draw_mut(GuiInKinds::Edit, ui) {
+            if let Some(out) = self.out_relativity.draw_mut((None, GuiInKinds::Edit), ui) {
                 gui_out.replace(out);
             };
         });
@@ -1171,18 +1164,18 @@ where
     OutT: TryInto<GuiCmd>,
     InnerT: Clone + Default + DrawEgui<'s, In = InnerDrawEguiIn, Out = OutT>,
 {
-    type In = InnerDrawEguiIn;
+    type In = (Option<egui::WidgetText>, InnerDrawEguiIn);
     type Out = Option<GuiCmd>;
 
     fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
-        let mut gui_out = self.inner_mut().draw_mut(gui_in, ui).try_into().ok();
+        let mut gui_out = self.inner_mut().draw_mut(gui_in.1, ui).try_into().ok();
         if gui_out.is_some() {
             *self = self.clone().make_manual();
         }
         if self.is_manual() {
             if ui
                 .button(egui_phosphor::regular::ARROW_COUNTER_CLOCKWISE)
-                .on_hover_text("reset to auto")
+                .on_hover_text(gui_in.0.unwrap_or("reset to auto".into()))
                 .clicked()
             {
                 *self = self.clone().make_auto();
@@ -1298,7 +1291,7 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
 
         if self.common_state_ref().is_in_relative() {
             ui.separator();
-            gui_out = gui_out.or(ui.horizontal(|ui| self.gating.draw_mut(true, ui)).inner);
+            gui_out = gui_out.or(ui.horizontal(|ui| self.gating.draw_mut((None, true), ui)).inner);
         }
 
         gui_out

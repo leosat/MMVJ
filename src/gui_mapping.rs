@@ -84,7 +84,7 @@ impl<'s> DrawEgui<'s> for Mapping {
                 ui.separator();
 
                 ui.horizontal(|ui| {
-                    if self.autorun.draw_mut((), ui).is_some() {
+                    if self.autorun.draw_mut((None, ()), ui).is_some() {
                         *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
                     }
                 })
