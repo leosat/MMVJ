@@ -323,7 +323,9 @@ where
                 if let Some(out) = port.port_inner_mut().draw_mut(gui_in, ui) {
                     gui_out_mut.replace(out);
                 }
-                if let Some(out) = draw_interval_reset_ui(port, ui) {
+                if !port.port_inner_ref().value_is_void()
+                    && let Some(out) = draw_interval_reset_ui(port, ui)
+                {
                     gui_out_mut.replace(out);
                 };
             } else {
