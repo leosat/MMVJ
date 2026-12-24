@@ -96,12 +96,17 @@ impl<'s> DrawEgui<'s> for DynValueRefs {
             DynValueRefs::DeviceControlMatcher(d) => {
                 ui.label(
                     egui::RichText::new(format!(
-                        "dev: {} / ctl: {} (range: {}, {:?}, {:08.2})",
+                        "dev: {} / ctl: {} (range: {}, {:?}, {:08.2}) mode: {}",
                         d.device_matcher_key,
                         d.control_matcher_key,
                         d.control_matcher.get_interval(),
                         d.control_matcher.get_relativity(),
                         d.control_matcher.get_last_known_io(),
+                        if d.triggers_mapping.is_always_off() {
+                            "(observing: does not drive mapping)"
+                        } else {
+                            "(active: drives mapping)"
+                        }
                     ))
                     .size(12.0)
                     .monospace()

@@ -178,7 +178,7 @@ impl GuiStyle {
         .monospace()
     }
 
-    pub(crate) fn tfm_big_title_decorate(&self, t: egui::RichText) -> egui::RichText {
+    pub(crate) fn _tfm_big_title_decorate(&self, t: egui::RichText) -> egui::RichText {
         t.background_color(self.tfm_title_bg_color_enabled)
             .size(self.tfm_title_font_size)
             .color(self.tfm_title_color_enabled)

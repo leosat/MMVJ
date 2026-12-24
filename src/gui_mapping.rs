@@ -8,6 +8,7 @@ use crate::gui_transform_step::GuiInCommon;
 use crate::gui_value::{GuiInValue, GuiInValueEditParams};
 use crate::mapping::MappingEngineCmd;
 
+use egui::TextEdit;
 use strum::IntoEnumIterator;
 
 use crate::schemas_common::WithRuntimeId;
@@ -16,9 +17,7 @@ use crate::schemas_transform::TfmCfgDuplicateTreeWithNewState;
 use crate::schemas_transform::{TfmSeqCfg, TfmStepCfg};
 use std::any::Any;
 
-use egui::epaint::CornerRadiusF32;
 use egui::scroll_area::ScrollSource;
-use egui::{Frame, Shadow, TextEdit};
 use unchecked_refcell::UncheckedRefCell;
 // -------------------------------
 
@@ -59,16 +58,29 @@ impl<'s> DrawEgui<'s> for Mapping {
     fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let _mapping_idx = gui_in.0;
         let gui_in_common = gui_in.1;
-        let gui_style = gui_in.1.style;
+        let _gui_style = gui_in.1.style;
 
         let mut gui_out = None;
         let gui_out_mut = &mut gui_out;
-        Frame::default()
-            .inner_margin(0)
-            .shadow(Shadow::default())
-            .corner_radius(CornerRadiusF32::default().at_least(5.0))
+
+        egui::Frame::default()
+            .fill(
+                ui.visuals()
+                    .panel_fill
+                    .lerp_to_gamma(ui.visuals().extreme_bg_color, 0.9),
+            )
+            .corner_radius(20.0)
+            .inner_margin(10.0)
+            .outer_margin(5.0)
+            .shadow(egui::Shadow {
+                offset: [0, 4],
+                blur: 12,
+                spread: 3,
+                color: ui.visuals().window_shadow.color,
+            })
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("Mapping name: ").strong());
                     if ui
                         .add(
                             TextEdit::singleline(&mut self.name)
@@ -118,7 +130,13 @@ impl<'s> DrawEgui<'s> for Mapping {
                         gui_out_mut.replace(out);
                     };
                 });
-                ui.separator();
+                ui.add_space(10.0);
+                ui.collapsing(egui::RichText::new("Transformation"), |ui| {
+                    if let Some(out) = self.transformation.draw_mut(gui_in_common, ui) {
+                        gui_out_mut.replace(out);
+                    }
+                });
+                ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     if let Ok(dsts) = collect_and_cache_dyn_dsts(ui, &self.transformation, false).try_lock()
                         && !dsts.is_empty()
@@ -141,16 +159,6 @@ impl<'s> DrawEgui<'s> for Mapping {
                         gui_out_mut.replace(out);
                     };
                 });
-                ui.separator();
-                ui.collapsing(
-                    gui_style.tfm_big_title_decorate(egui::RichText::new("Transformation")),
-                    |ui| {
-                        if let Some(out) = self.transformation.draw_mut(gui_in_common, ui) {
-                            gui_out_mut.replace(out);
-                        }
-                    },
-                );
-                ui.separator();
             });
 
         if gui_out.is_some() {
@@ -170,7 +178,7 @@ impl crate::gui_main::GuiMain {
         let mut gui_out = None;
         let gui_out_mut = &mut gui_out;
 
-        let open_mapping_editor_window_text = egui_phosphor::regular::TERMINAL_WINDOW;
+        let open_mapping_editor_window_text = egui_phosphor::regular::APP_WINDOW;
         let open_mapping_editor_window_text_placeholder = "< ... >";
         let open_mapping_editor_window_tooltip = "Open mapping editor window";
 
@@ -330,30 +338,28 @@ impl crate::gui_main::GuiMain {
             .gui_tab_mappings_windowed_mappings
             .contains(&self.gui_tab_mappings_current_opened_mapping_idx)
         {
-            ui.separator();
+            ui.add_space(10.0);
             if self.cfg.mappings.len() > self.gui_tab_mappings_current_opened_mapping_idx {
                 let mapping = &mut self.cfg.mappings[self.gui_tab_mappings_current_opened_mapping_idx];
-                ui.group(|ui| {
-                    ui.push_id("mapping editor", |ui| {
-                        mapping
-                            .draw_mut(
-                                (
-                                    self.gui_tab_mappings_current_opened_mapping_idx,
-                                    GuiInCommon {
-                                        graph_states: &self.telemetry_graphs,
-                                        cfg_devices: &self.cfg.devices,
-                                        cfg_variables: &self.cfg.variables,
-                                        transient_script_aux_edits: &self.transient_states_script_aux_edit,
-                                        hier: &UncheckedRefCell::new(Vec::new()),
-                                        style: &self.style,
-                                        mode: &self.cfg.global.mode,
-                                        exe_ctx_requires_base_tick: mapping.requires_base_tick(),
-                                    },
-                                ),
-                                ui,
-                            )
-                            .inspect(|out| *gui_out_mut = Some(out.clone()));
-                    })
+                ui.push_id("mapping editor", |ui| {
+                    mapping
+                        .draw_mut(
+                            (
+                                self.gui_tab_mappings_current_opened_mapping_idx,
+                                GuiInCommon {
+                                    graph_states: &self.telemetry_graphs,
+                                    cfg_devices: &self.cfg.devices,
+                                    cfg_variables: &self.cfg.variables,
+                                    transient_script_aux_edits: &self.transient_states_script_aux_edit,
+                                    hier: &UncheckedRefCell::new(Vec::new()),
+                                    style: &self.style,
+                                    mode: &self.cfg.global.mode,
+                                    exe_ctx_requires_base_tick: mapping.requires_base_tick(),
+                                },
+                            ),
+                            ui,
+                        )
+                        .inspect(|out| *gui_out_mut = Some(out.clone()));
                 });
             }
 
@@ -557,7 +563,7 @@ impl<'s> DrawEgui<'s> for MappingAutorunModes {
 
     fn draw_mut(&mut self, _gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut changed = false;
-        ui.label("Autorun on: ");
+        ui.label(egui::RichText::new("Autorun on: ").strong());
         changed |= ui
             .selectable_value(self, Self::OnBaseTick, "base tick")
             .on_hover_text("Will run on base tick and active input")

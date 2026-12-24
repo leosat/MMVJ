@@ -208,68 +208,115 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
     type Out = Option<GuiCmd>;
 
     fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
-        let mut gui_out = None;
-        let gui_out_mut = &mut gui_out;
+        egui::Frame::default()
+            .fill(
+                ui.visuals()
+                    .panel_fill
+                    .lerp_to_gamma(ui.visuals().extreme_bg_color, 1.0),
+            )
+            .corner_radius(20.0)
+            .inner_margin(7.0)
+            .outer_margin(5.0)
+            .shadow(egui::Shadow {
+                offset: [0, 4],
+                blur: 5,
+                spread: 4,
+                color: ui.visuals().popup_shadow.color,
+            })
+            .show(ui, |ui| {
+                let mut gui_out = None;
+                let gui_out_mut = &mut gui_out;
 
-        ui.scope(|ui| {
-            draw_status_hay(self, ui);
+                let draw_step_add_ui = |ui: &mut egui::Ui, _pos: usize, id: egui::Id| -> Option<TfmStepCfg> {
+                    let mut step_to_add = None;
+                    OptionallyWindowed::new(id)
+                        .with_initial_trigger_ui(|ui| {
+                            if ui
+                                .small_button(egui_phosphor::regular::STEPS)
+                                .on_hover_text(
+                                    "Add new step. Hint: to choose the new step \
+                        click on its name or drag and drop into appropriate slot in the pipeline",
+                                )
+                                .clicked()
+                            {
+                                GuiAction::WindowOpen
+                            } else {
+                                GuiAction::None
+                            }
+                        })
+                        .with_placeholder_ui(|ui| {
+                            ui.label("... choosing step to add ...");
+                            GuiAction::None
+                        })
+                        .with_title("Select transformation to add...")
+                        .with_window_ui(|ui| {
+                            ui.add_space(5.0);
+                            static STEPS_TEMPLATES_CLASSIFIED_CACHE: std::sync::LazyLock<
+                                /* TODO?: excessive mutex here makes it Sync to be used with static.
+                                refactor: can use std::cell::LazyCell and no excessive synchronization at all,
+                                but need to put it in app struct, without going for static */
+                                std::sync::Mutex<BTreeMap<TfmClassification, Vec<TfmStepCfg>>>,
+                            > = std::sync::LazyLock::new(|| {
+                                let mut db: BTreeMap<TfmClassification, Vec<TfmStepCfg>> = Default::default();
+                                for step in TfmStepCfg::iter() {
+                                    for class in step.get_operation_classification() {
+                                        db.entry(*class).or_default().push(step.clone());
+                                    }
+                                }
+                                db.into()
+                            });
+                            for (class, steps) in &*STEPS_TEMPLATES_CLASSIFIED_CACHE.lock().unwrap() {
+                                ui.collapsing(class.to_string(), |ui| {
+                                    for step in steps.iter() {
+                                        let btn_response =
+                                            ui.add(Button::new(step.to_string()).sense(Sense::click_and_drag()));
+                                        if btn_response.clicked() {
+                                            step_to_add = Some(step.duplicate_with_new_state());
+                                        } else if btn_response.drag_started() {
+                                            btn_response.dnd_set_drag_payload(GuiDndJob::NewTfmStep(
+                                                std::sync::Arc::new(std::sync::Mutex::new(GuiDndJobNewTfmStep {
+                                                    step: step.duplicate_with_new_state(),
+                                                })),
+                                            ));
+                                            // TODO?: maybe visual feedback of draggin the button...
+                                        }
+                                    }
+                                });
+                            }
+                            ui.add_space(5.0);
+                            if step_to_add.is_some() {
+                                GuiAction::WindowClose
+                            } else {
+                                GuiAction::None
+                            }
+                        })
+                        .show(ui);
 
-            let is_win_opened_egui_id = ui.make_persistent_id("+ add step").with(*self.id);
-            let mut is_win_opened =
-                ui.data_mut(|d| *d.get_persisted_mut_or_default::<bool>(is_win_opened_egui_id));
+                    step_to_add
+                };
 
-            ui.add_space(5.0);
-            ui.horizontal(|ui| {
+                draw_status_hay(self, ui);
+
+                ui.add_space(5.0);
+
                 // ui.collapsing("Description", |ui| self.desc.egui(GuiInKinds::Edit, ui))
                 //     .body_returned
                 //     .unwrap_or_default()
                 //     .inspect(|out| *gui_out_mut = Some(out.clone()));
 
                 ui.horizontal(|ui| {
-                    ui.label(format!(
-                        "{} {} ",
-                        self.get_in_relativity(),
-                        self.get_in_interval(),
-                    ));
+                    ui.label(format!("{} {} ", self.get_in_relativity(), self.get_in_interval(),));
 
-                    if let Ok(dynamic_srcs) = collect_and_cache_dyn_srcs(ui, self, false).try_lock() && !dynamic_srcs.is_empty() {
-                        ui.label("(+...)").on_hover_ui(|ui|
-                            draw_dyn_value_refs_list(ui,
-                                dynamic_srcs.as_slice(),
-                                "in-pipeline dynamic sources")
-                        );
-                    }
-
-                    ui.label("-> ");
-
-                    if !is_win_opened {
-                        if ui
-                            .small_button("add step".to_string())
-                            .on_hover_text("Hint: to choose the new step click on its name or drag and drop into appropriate slot in the pipeline")
-                            .clicked()
-                        {
-                            is_win_opened = true;
-                        }
-                    } else {
-                        ui.label("... choosing step to add ...");
-                    }
-
-                    ui.label(format!(
-                        " -> {} {}",
-                        self.get_out_relativity(),
-                        self.get_out_interval(),
-                    ));
-
-                    if let Ok(dynamic_dsts) = collect_and_cache_dyn_dsts(ui, self, false).try_lock() && !dynamic_dsts.is_empty() {
-                        ui.label("(+...)").on_hover_ui(|ui|
-                            draw_dyn_value_refs_list(ui,
-                                dynamic_dsts.as_slice(),
-                                "in-pipeline dynamic destinations")
-                        );
+                    if let Ok(dynamic_srcs) = collect_and_cache_dyn_srcs(ui, self, false).try_lock()
+                        && !dynamic_srcs.is_empty()
+                    {
+                        ui.label("(+...)").on_hover_ui(|ui| {
+                            draw_dyn_value_refs_list(ui, dynamic_srcs.as_slice(), "in-pipeline dynamic sources")
+                        });
                     }
 
                     if let AutoOrManual::Manual(in_meta) = self.in_meta_mut() {
-                        ui.separator();
+                        ui.add_space(5.0);
                         let mut changed = false;
                         ui.horizontal(|ui| {
                             ui.label("Input range:");
@@ -284,7 +331,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
                                 ui,
                             );
 
-                            ui.separator();
+                            ui.add_space(5.0);
                             ui.label("Input relativity:");
                             changed |= in_meta.relativity.draw_mut(GuiInKinds::Edit, ui).is_some();
                         });
@@ -296,133 +343,136 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
                     }
                 });
 
-                let step_to_add_opt = egui::Window::new("Select transformation to add...")
-                    .id(is_win_opened_egui_id)
-                    .open(&mut is_win_opened)
-                    .resizable(true)
-                    .order(egui::Order::TOP)
-                    .show(ui.ctx(), |ui| {
-                        ui.separator();
-                        static STEPS_TEMPLATES_CLASSIFIED_CACHE: std::sync::LazyLock<
-                            /* TODO?: excessive mutex here makes it Sync to be used with static.
-                            refactor: can use std::cell::LazyCell and no excessive synchronization at all,
-                            but need to put it in app struct, without going for static */
-                            std::sync::Mutex<BTreeMap<TfmClassification, Vec<TfmStepCfg>>>,
-                        > = std::sync::LazyLock::new(|| {
-                            let mut db: BTreeMap<TfmClassification, Vec<TfmStepCfg>> = Default::default();
-                            for step in TfmStepCfg::iter() {
-                                for class in step.get_operation_classification() {
-                                    db.entry(*class).or_default().push(step.clone());
-                                }
-                            }
-                            db.into()
-                        });
-                        let mut step_to_add = None;
-                        for (class, steps) in &*STEPS_TEMPLATES_CLASSIFIED_CACHE.lock().unwrap() {
-                            ui.collapsing(class.to_string(), |ui| {
-                                for step in steps.iter() {
-                                    let btn_response =
-                                        ui.add(Button::new(step.to_string()).sense(Sense::click_and_drag()));
-                                    if btn_response.clicked() {
-                                        step_to_add = Some(step.duplicate_with_new_state());
-                                    } else if btn_response.drag_started() {
-                                        btn_response.dnd_set_drag_payload(GuiDndJob::NewTfmStep(std::sync::Arc::new(
-                                            std::sync::Mutex::new(GuiDndJobNewTfmStep {
-                                                step: step.duplicate_with_new_state(),
-                                            }),
-                                        )));
-                                        // TODO?: maybe visual feedback of draggin the button...
-                                    }
+                ui.add_space(3.0);
+
+                let mut matched_dnd_job = None;
+                let mut step_to_add_at_idx = None;
+                let hier = gui_in.get_hier().unwrap();
+
+                fn draw_dnd_zone_ui(ui: &mut egui::Ui) {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new(egui_phosphor::regular::ARROW_FAT_DOWN)
+                                .size(18.0)
+                                .background_color(ui.visuals().extreme_bg_color)
+                                .strong(),
+                        );
+                    });
+                }
+
+                for (step_idx, step) in self.steps.iter_mut().enumerate() {
+                    // -- dnd detect drop.
+                    ui.horizontal(|ui| {
+                        if matched_dnd_job.is_none() {
+                            matched_dnd_job = egui_dnd_drop_job_to_insert_job(
+                                ui.dnd_drop_zone::<GuiDndJob, _>(egui::Frame::new().invisible(), draw_dnd_zone_ui),
+                                &hier,
+                                step_idx,
+                            );
+                        }
+                        if let Some(step) = draw_step_add_ui(ui, step_idx, ui.scope_id().with(self.id).with(step_idx)) {
+                            step_to_add_at_idx = Some((step, step_idx))
+                        };
+                    });
+                    ui.push_id(step.get_id(), |ui| {
+                        let shadow = egui::Shadow {
+                            offset: [0, 4],
+                            blur: 12,
+                            spread: 3,
+                            color: ui.visuals().window_shadow.color,
+                        };
+
+                        egui::Frame::default()
+                            .fill(ui.visuals().panel_fill.lerp_to_gamma(ui.visuals().faint_bg_color, 0.7))
+                            .corner_radius(8.0)
+                            .inner_margin(3.0)
+                            .outer_margin(2.0) // leave room so the shadow doesn't clip/overlap neighbors
+                            .shadow(shadow)
+                            .show(ui, |ui| {
+                                if let Some(out) = step.draw_mut((step_idx, *self.id, gui_in), ui)
+                                    && gui_out_mut.is_none()
+                                {
+                                    gui_out_mut.replace(out);
                                 }
                             });
-                        }
-                        ui.separator();
-                        step_to_add
                     });
+                }
 
-                if let Some(step_to_add) = step_to_add_opt
-                    && let Some(step) = step_to_add.inner.flatten()
-                {
-                    self.steps.push(step);
+                ui.horizontal(|ui| {
+                    // -- dnd detect drop at array tail.
+                    if let Some(job) = egui_dnd_drop_job_to_insert_job(
+                        ui.dnd_drop_zone::<GuiDndJob, _>(egui::Frame::NONE, draw_dnd_zone_ui),
+                        &hier,
+                        usize::MAX,
+                    ) {
+                        matched_dnd_job.replace(job);
+                    };
+                    if self.steps.is_empty()
+                        && let Some(step) = draw_step_add_ui(ui, 0, ui.scope_id().with(self.id).with("add step"))
+                    {
+                        step_to_add_at_idx = Some((step, 0))
+                    }
+                });
+
+                if let Some((step, idx)) = step_to_add_at_idx {
+                    self.steps.insert(idx, step);
                     *gui_out_mut = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
                 }
 
-                ui.data_mut(|d| d.insert_persisted(is_win_opened_egui_id, is_win_opened));
-            });
-            ui.add_space(3.0);
-        });
+                ui.horizontal(|ui| {
+                    ui.label(format!("{} {}", self.get_out_relativity(), self.get_out_interval(),));
 
-        let mut matched_dnd_job = None;
-        let hier = gui_in.get_hier().unwrap();
-        for (step_idx, step) in self.steps.iter_mut().enumerate() {
-            // -- dnd detect drop.
-            if matched_dnd_job.is_none() {
-                matched_dnd_job = egui_dnd_drop_job_to_insert_job(
-                    ui.dnd_drop_zone::<GuiDndJob, _>(egui::Frame::default(), |ui| {
-                        ui.separator();
-                    }),
-                    &hier,
-                    step_idx,
-                );
-            }
-
-            ui.push_id(step.get_id(), |ui| {
-                if let Some(out) = step.draw_mut((step_idx, *self.id, gui_in), ui)
-                    && gui_out_mut.is_none()
-                {
-                    gui_out_mut.replace(out);
-                }
-            });
-        }
-
-        // -- dnd detect drop at array tail.
-        matched_dnd_job = matched_dnd_job.or(egui_dnd_drop_job_to_insert_job(
-            ui.dnd_drop_zone::<GuiDndJob, _>(egui::Frame::new(), |ui| {
-                ui.separator();
-            }),
-            &hier,
-            usize::MAX,
-        ));
-
-        if let Some((dst_obj_idx, dnd_job_tmp)) = &mut matched_dnd_job {
-            if MORE_DEBUG {
-                dbg!("Dropping!");
-            }
-            match dnd_job_tmp {
-                GuiDndJob::MoveTfmStep(dnd_job_tmp) => {
-                    if dnd_job_tmp.dst_container_id_opt.is_none() {
-                        dnd_job_tmp.dst_container_id_opt = Some(self.id);
+                    if let Ok(dynamic_dsts) = collect_and_cache_dyn_dsts(ui, self, false).try_lock()
+                        && !dynamic_dsts.is_empty()
+                    {
+                        ui.label("(+...)").on_hover_ui(|ui| {
+                            draw_dyn_value_refs_list(ui, dynamic_dsts.as_slice(), "in-pipeline dynamic destinations")
+                        });
                     }
-                    if dnd_job_tmp.dst_idx_opt.is_none() {
-                        dnd_job_tmp.dst_idx_opt = Some(*dst_obj_idx);
+                });
+
+                if let Some((dst_obj_idx, dnd_job_tmp)) = &mut matched_dnd_job {
+                    if MORE_DEBUG {
+                        dbg!("Dropping!");
                     }
-                    dnd_job_tmp.do_copy = ui.input(|i| i.modifiers.ctrl);
-                    gui_out = gui_out.or(Some(GuiCmd::DragAndDrop(GuiDndJob::MoveTfmStep(dnd_job_tmp.clone()))));
-                }
-                GuiDndJob::NewTfmStep(dnd_job) => {
-                    if *dst_obj_idx == usize::MAX {
-                        self.steps.push(dnd_job.lock().unwrap().step.clone());
-                    } else {
-                        self.steps.insert(*dst_obj_idx, dnd_job.lock().unwrap().step.clone());
+                    match dnd_job_tmp {
+                        GuiDndJob::MoveTfmStep(dnd_job_tmp) => {
+                            if dnd_job_tmp.dst_container_id_opt.is_none() {
+                                dnd_job_tmp.dst_container_id_opt = Some(self.id);
+                            }
+                            if dnd_job_tmp.dst_idx_opt.is_none() {
+                                dnd_job_tmp.dst_idx_opt = Some(*dst_obj_idx);
+                            }
+                            dnd_job_tmp.do_copy = ui.input(|i| i.modifiers.ctrl);
+                            gui_out =
+                                gui_out.or(Some(GuiCmd::DragAndDrop(GuiDndJob::MoveTfmStep(dnd_job_tmp.clone()))));
+                        }
+                        GuiDndJob::NewTfmStep(dnd_job) => {
+                            if *dst_obj_idx == usize::MAX {
+                                self.steps.push(dnd_job.lock().unwrap().step.clone());
+                            } else {
+                                self.steps.insert(*dst_obj_idx, dnd_job.lock().unwrap().step.clone());
+                            }
+                            gui_out = gui_out.or(Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize)));
+                        }
                     }
-                    gui_out = gui_out.or(Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize)));
                 }
-            }
-        }
 
-        // -----------------------------------------
-        if gui_out.is_some() {
-            if let Some(GuiCmd::LocalItemRemove(idx)) = gui_out {
-                self.steps.remove(idx);
-                gui_out = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
-            }
+                // -----------------------------------------
+                if gui_out.is_some() {
+                    if let Some(GuiCmd::LocalItemRemove(idx)) = gui_out {
+                        self.steps.remove(idx);
+                        gui_out = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
+                    }
 
-            clear_dynamic_targets_cache(ui);
-            self.recompute_metadata_and_sanitize_recursive(None);
-        }
+                    clear_dynamic_targets_cache(ui);
+                    self.recompute_metadata_and_sanitize_recursive(None);
+                }
 
-        // dbg!(&gui_out);
-        gui_out
+                // dbg!(&gui_out);
+                gui_out
+            })
+            .inner
     }
 }
 
@@ -492,13 +542,13 @@ impl<'s> DrawEgui<'s> for TfmStepCfg {
 
                                 let mut gui_out = None;
 
-                                ui.separator();
+                                ui.add_space(5.0);
                                 let enable_disable_text = if is_enabled { "on" } else { "off" };
                                 gui_out = gui_out.or(bool_to_simple_change_gui_cmd(
                                     ui.checkbox(self.get_enabled_ref_mut(), enable_disable_text).changed(),
                                 ));
 
-                                ui.separator();
+                                ui.add_space(5.0);
                                 ui.scope(|ui| {
                                     ui.set_max_width(EMBEDDED_GRAPH_MAX_WIDTH);
                                     if draw_graph_docked_or_windowed(self, gui_in.2.graph_states, ui) {
@@ -559,7 +609,7 @@ impl<'s> DrawEgui<'s> for TfmStepCfg {
                                         });
                                 }
 
-                                ui.separator();
+                                ui.add_space(5.0);
                                 if ui
                                     .button(egui_phosphor::bold::TRASH.to_string())
                                     .on_hover_text("Remove step")
@@ -584,7 +634,7 @@ impl<'s> DrawEgui<'s> for TfmStepCfg {
                             }
 
                             // if let Some(desc) = self.description_mut() {
-                            //     ui.separator();
+                            //     ui.add_space(5.0);
                             //     if let Some(gui_out) = ui
                             //         .collapsing("Description", |ui| desc.egui(GuiInKinds::Edit, ui))
                             //         .body_returned
@@ -596,7 +646,7 @@ impl<'s> DrawEgui<'s> for TfmStepCfg {
 
                             draw_status_hay(self, ui);
 
-                            ui.separator();
+                            ui.add_space(5.0);
 
                             ui.scope(
                                 // .collapsing(
@@ -702,7 +752,7 @@ impl<'s> DrawEgui<'s> for ClampCfg {
             )
             .changed();
 
-        ui.separator();
+        ui.add_space(5.0);
 
         ui.horizontal(|ui| {
             if clamp_from_iherited_from_in_interval {
@@ -725,7 +775,7 @@ impl<'s> DrawEgui<'s> for ClampCfg {
             );
         });
 
-        ui.separator();
+        ui.add_space(5.0);
         changed |= ui
             .checkbox(&mut self.override_range, "Override output interval.")
             .changed();
@@ -765,7 +815,7 @@ impl<'s> DrawEgui<'s> for IntegrateCfg {
             );
         });
 
-        ui.separator();
+        ui.add_space(5.0);
 
         ui.horizontal(|ui| {
             ui.label(egui_phosphor::bold::PLUS);
@@ -785,7 +835,7 @@ impl<'s> DrawEgui<'s> for IntegrateCfg {
             ui.label(")");
         });
 
-        ui.separator();
+        ui.add_space(5.0);
         ui.horizontal(|ui| {
             ui.label(").remap_to(");
             if self.out_interval.draw_mut(
@@ -803,7 +853,7 @@ impl<'s> DrawEgui<'s> for IntegrateCfg {
             ui.label(")");
         });
 
-        ui.separator();
+        ui.add_space(5.0);
 
         gui_out
     }
@@ -820,21 +870,21 @@ impl<'s> DrawEgui<'s> for RaiseFallCfg {
         let mut gui_out = None;
         let gui_out_mut = &mut gui_out;
         ui.label(format!("Input interval: {}", input_interval));
-        ui.separator();
+        ui.add_space(5.0);
         changed_simple |= ui
             .add(
                 egui::Slider::new(&mut self.fall_delay, 0.0..=10.0).text("Fall delay"), // .drag_value_speed(0.001),
             )
             .changed();
-        ui.separator();
+        ui.add_space(5.0);
         changed_simple |= ui
             .add(egui::Slider::new(&mut self.raise_rate, rize_and_fall_rates_interval.clone()).text("Raise rate"))
             .changed();
-        ui.separator();
+        ui.add_space(5.0);
         changed_simple |= ui
             .add(egui::Slider::new(&mut self.fall_rate, rize_and_fall_rates_interval).text("Fall rate"))
             .changed();
-        ui.separator();
+        ui.add_space(5.0);
         changed_simple |= ui
             .add(
                 egui::Slider::new(&mut self.smoothing_alpha, 0.01..=1.0)
@@ -842,7 +892,7 @@ impl<'s> DrawEgui<'s> for RaiseFallCfg {
                     .logarithmic(false),
             )
             .changed();
-        ui.separator();
+        ui.add_space(5.0);
         ui.collapsing("Fall hold factor:", |ui| {
             ui.horizontal(|ui| {
                 if let Some(out) = self.fall_hold_factor.draw_mut(
@@ -857,7 +907,7 @@ impl<'s> DrawEgui<'s> for RaiseFallCfg {
                 ) {
                     gui_out_mut.replace(out);
                 };
-                ui.separator();
+                ui.add_space(5.0);
                 changed_simple |= ui
                     .checkbox(&mut self.invert_fall_hold_factor, "Invert fall hold factor")
                     .changed();
@@ -889,7 +939,7 @@ impl<'s> DrawEgui<'s> for EmaCfg {
             );
         });
         if self.common_state_ref().is_in_relative() {
-            ui.separator();
+            ui.add_space(5.0);
             gui_out = gui_out.or(ui.horizontal(|ui| self.gating.draw_mut((None, true), ui)).inner);
         }
         gui_out
@@ -973,7 +1023,7 @@ impl<'s> DrawEgui<'s> for SCurveCfg {
                     .logarithmic(false),
             )
             .changed();
-        ui.separator();
+        ui.add_space(5.0);
         ui.horizontal(|ui| {
             changed |= self
                 .center_symmetric
@@ -1046,7 +1096,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
         ui.label(format!("( {} ", self.common_state_ref().get_last_known_io().0));
 
         for (src_idx, src) in self.sources.iter_mut().enumerate() {
-            ui.separator();
+            ui.add_space(5.0);
             ui.push_id((step_id, src_idx), |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -1070,7 +1120,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
                     ) {
                         gui_out.replace(out);
                     };
-                    ui.separator();
+                    ui.add_space(5.0);
                     if ui.button(egui_phosphor::bold::TRASH).clicked() {
                         source_to_remove = Some(src_idx);
                     }
@@ -1078,13 +1128,13 @@ impl<'s> DrawEgui<'s> for ArithCfg {
             });
         }
 
-        ui.separator();
+        ui.add_space(5.0);
         if ui.button("add source").clicked() {
             self.sources.push(Default::default());
             gui_out = bool_to_simple_change_gui_cmd(true);
         }
 
-        ui.separator();
+        ui.add_space(5.0);
         ui.horizontal(|ui| {
             if !gui_in.1.mode.is_reactive() && self.common_state_ref().is_out_relative() {
                 ui.label(").assign_out_range(");
@@ -1120,7 +1170,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
             gui_out = Some(GuiCmd::MappingChange(MappingEngineCmd::ReInitialize));
         }
 
-        ui.separator();
+        ui.add_space(5.0);
         ui.horizontal(|ui| {
             ui.label("Output relativity: ")
                 .on_hover_text("... either set manually or automatically relative if any operand is relative");
@@ -1194,7 +1244,7 @@ impl<'s> DrawEgui<'s> for VelocityToDisplacementCfg {
 
     fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
-        ui.separator();
+        ui.add_space(5.0);
         ui.horizontal(|ui| {
             ui.label("Scale by:");
             gui_out = self.multiplier.draw_mut(
@@ -1208,7 +1258,7 @@ impl<'s> DrawEgui<'s> for VelocityToDisplacementCfg {
                 ui,
             );
         });
-        ui.separator();
+        ui.add_space(5.0);
         ui.horizontal(|ui| {
             ui.label("Remap to output range:");
             if let Some(out) = self.out_interval.draw_mut(
@@ -1241,7 +1291,7 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
         ui.horizontal(|ui| {
             let param_name = "Lowpass base cutoff";
             ui.label(param_name).on_hover_text(self.min_cutoff_hz_doc_str());
-            ui.separator();
+            ui.add_space(5.0);
             *gui_out_mut = self.min_cutoff_hz.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
                     allow_interval_edit: self.min_cutoff_hz.port_user_defined_remapping_allowed(),
@@ -1253,12 +1303,12 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
                 ui,
             );
         });
-        ui.separator();
+        ui.add_space(5.0);
 
         ui.horizontal(|ui| {
             let param_name = "Beta (speed coefficient)";
             ui.label(param_name).on_hover_text(self.beta_doc_str());
-            ui.separator();
+            ui.add_space(5.0);
             if let Some(out) = self.beta.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
                     allow_interval_edit: self.beta.port_user_defined_remapping_allowed(),
@@ -1272,12 +1322,12 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
                 gui_out_mut.replace(out);
             };
         });
-        ui.separator();
+        ui.add_space(5.0);
 
         ui.horizontal(|ui| {
             let param_name = "Derivative cutoff";
             ui.label(param_name).on_hover_text(self.d_cutoff_hz_doc_str());
-            ui.separator();
+            ui.add_space(5.0);
             if let Some(out) = self.d_cutoff_hz.draw_mut(
                 GuiInValue::Edit(GuiInValueEditParams {
                     allow_interval_edit: self.d_cutoff_hz.port_user_defined_remapping_allowed(),
@@ -1293,7 +1343,7 @@ impl<'s> DrawEgui<'s> for OneEuroFilterCfg {
         });
 
         if self.common_state_ref().is_in_relative() {
-            ui.separator();
+            ui.add_space(5.0);
             gui_out = gui_out.or(ui.horizontal(|ui| self.gating.draw_mut((None, true), ui)).inner);
         }
 
@@ -1318,7 +1368,7 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
                 .changed();
         });
 
-        ui.separator();
+        ui.add_space(5.0);
 
         if !use_custom {
             ui.horizontal(|ui| {
@@ -1364,7 +1414,7 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
             changed = true;
         }
 
-        ui.separator();
+        ui.add_space(5.0);
         ui.horizontal(|ui| {
             changed |= ui
                 .checkbox(&mut self.invert, "Invert")
@@ -1372,7 +1422,7 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
                 .changed();
         });
 
-        ui.separator();
+        ui.add_space(5.0);
         ui.horizontal(|ui| {
             ui.label("Gain");
             if let Some(out) = self.gain.draw_mut(
@@ -1395,7 +1445,7 @@ impl<'s> DrawEgui<'s> for ForceFeedbackCfg {
             gui_out_mut.replace(out);
         };
 
-        ui.separator();
+        ui.add_space(5.0);
         if let Some(out) = {
             let c = ui.collapsing("Transformation", |ui| {
                 self.transformation
@@ -1439,7 +1489,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
         .response
         .on_hover_text(self.in_gain_doc_str());
 
-        ui.separator();
+        ui.add_space(5.0);
         ui.collapsing("Accumulator", |ui| {
             ui.horizontal(|ui| {
                 if let Some(out) = self.accumulator.draw_mut(
@@ -1454,10 +1504,10 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
                 ) {
                     gui_out_mut.replace(out);
                 };
-                ui.separator();
+                ui.add_space(5.0);
             });
 
-            ui.separator();
+            ui.add_space(5.0);
             ui.horizontal(|ui| {
                 ui.collapsing("Transformation", |ui| {
                     if let Some(out) = self
@@ -1474,9 +1524,9 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
         .header_response
         .on_hover_text(self.accumulator_doc_str());
 
-        ui.separator();
+        ui.add_space(5.0);
         ui.collapsing("Hold factor", |ui| {
-            ui.separator();
+            ui.add_space(5.0);
             ui.horizontal(|ui| {
                 if let Some(out) = self.hold_factor.draw_mut(
                     GuiInValue::Edit(GuiInValueEditParams {
@@ -1495,7 +1545,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
         .header_response
         .on_hover_text(self.hold_factor_doc_str());
 
-        ui.separator();
+        ui.add_space(5.0);
         ui.horizontal(|ui| {
             let param_name = "Auto-center halflife";
             ui.label("Auto-center halflife (0 == off)")
@@ -1520,7 +1570,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
         });
 
         if self.auto_center_halflife.port_get_numeric_value(None::<&()>) > 0.0 {
-            ui.separator();
+            ui.add_space(5.0);
             ui.horizontal(|ui| {
                 let param_name = "Auto-center + force feedback";
                 ui.label(param_name)
@@ -1543,7 +1593,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
         }
 
         if let Some(ff) = &mut self.force_feedback {
-            ui.separator();
+            ui.add_space(5.0);
             ui.collapsing("Force Feedback", |ui| {
                 if let Some(out) = ff.draw_mut(gui_in, ui) {
                     gui_out_mut.replace(out);
@@ -1552,7 +1602,7 @@ impl<'s> DrawEgui<'s> for SteeringCfg {
             .header_response
             .on_hover_text(self.doc_str());
         } else {
-            ui.separator();
+            ui.add_space(5.0);
             #[allow(clippy::field_reassign_with_default)]
             if ui.button("Add Force Feedback").clicked() {
                 let mut ff = ForceFeedbackCfg::default();
@@ -1638,6 +1688,40 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
         let gui_out_mut = &mut gui_out;
 
         ui.horizontal(|ui| {
+            let script_doc_str = self.script_doc_str();
+            OptionallyWindowed::new(ui.scope_id().with("Script text"))
+                .with_title("Script editor")
+                .with_initial_trigger_ui(|ui| {
+                    if ui.button("Edit script").on_hover_text(script_doc_str).clicked() {
+                        GuiAction::WindowOpen
+                    } else {
+                        GuiAction::None
+                    }
+                })
+                .with_placeholder_ui(|ui| {
+                    ui.label("Script is being edited...");
+                    GuiAction::None
+                })
+                .with_window_min_width(500.0)
+                .with_window_ui(|ui| {
+                    egui::ScrollArea::vertical().max_height(f32::INFINITY).show(ui, |ui| {
+                        ui.label(egui::RichText::new(format!("Language: {}", self.lang)).strong())
+                            .on_hover_text(self.lang_doc_str());
+                        ui.add_space(5.0);
+                        changed_script = ui
+                            .add(
+                                egui::TextEdit::multiline(&mut self.script)
+                                    .font(egui::TextStyle::Monospace)
+                                    .interactive(true)
+                                    .desired_width(f32::INFINITY)
+                                    .hint_text("Create your script"),
+                            )
+                            .changed()
+                    });
+                    GuiAction::None
+                })
+                .show(ui);
+
             let mut draw_aux_data_ui = |aux_kind: ScriptAuxKind, separator| {
                 ui.push_id(aux_kind, |ui| {
                     let title = match aux_kind {
@@ -1656,7 +1740,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                         .with_title(title)
                         .with_initial_trigger_ui(|ui| {
                             if separator {
-                                ui.separator();
+                                ui.add_space(5.0);
                             }
                             if ui.button(title).on_hover_text(hover_str).clicked() {
                                 GuiAction::WindowOpen
@@ -1705,7 +1789,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                     changed_settings_general = true;
                                 }
 
-                                ui.separator();
+                                ui.add_space(5.0);
 
                                 let keys: Vec<String> = match aux_kind {
                                     ScriptAuxKind::Source => self.aux_srcs.keys().cloned().collect(),
@@ -1716,9 +1800,9 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                 for (idx, name) in keys.iter().enumerate() {
                                     let key = (idx.into(), aux_kind);
 
-                                    ui.separator();
+                                    ui.add_space(5.0);
                                     draw_collapsing_ui(ui, Some(idx), Some(name), |ui| {
-                                        ui.separator();
+                                        ui.add_space(5.0);
                                         let is_editing =
                                             gui_in.1.transient_script_aux_edits.borrow().contains_key(&key);
                                         if !is_editing {
@@ -1737,7 +1821,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                             let rename_state = &mut *gui_in.1.transient_script_aux_edits.borrow_mut();
                                             let (old, new) = rename_state.get_mut(&key).unwrap();
                                             ui.text_edit_singleline(new);
-                                            ui.separator();
+                                            ui.add_space(5.0);
                                             if ui.button("done").clicked() {
                                                 if old != new && !new.is_empty() {
                                                     *gui_out_mut =
@@ -1750,13 +1834,13 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                                                 }
                                                 rename_state.remove(&key);
                                             }
-                                            ui.separator();
+                                            ui.add_space(5.0);
                                             if ui.small_button("cancel").clicked() {
                                                 rename_state.remove(&key);
                                             }
                                         }
 
-                                        ui.separator();
+                                        ui.add_space(5.0);
                                         let remove = ui
                                             .button(egui_phosphor::bold::TRASH.to_string())
                                             .on_hover_text("Remove")
@@ -1845,54 +1929,19 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
             };
 
             // -----------------------------------------------
-            draw_aux_data_ui(ScriptAuxKind::Source, false);
+            draw_aux_data_ui(ScriptAuxKind::Source, true);
             draw_aux_data_ui(ScriptAuxKind::Destination, true);
             draw_aux_data_ui(ScriptAuxKind::Transformation, true);
         });
 
-        ui.separator();
-        let script_doc_str = self.script_doc_str();
-        OptionallyWindowed::new(ui.scope_id().with("Script text"))
-            .with_title("Script editor")
-            .with_initial_trigger_ui(|ui| {
-                if ui.button("Edit script").on_hover_text(script_doc_str).clicked() {
-                    GuiAction::WindowOpen
-                } else {
-                    GuiAction::None
-                }
-            })
-            .with_placeholder_ui(|ui| {
-                ui.label("Script is being edited...");
-                GuiAction::None
-            })
-            .with_window_min_width(500.0)
-            .with_window_ui(|ui| {
-                egui::ScrollArea::vertical().max_height(f32::INFINITY).show(ui, |ui| {
-                    ui.label(egui::RichText::new(format!("Language: {}", self.lang)).strong())
-                        .on_hover_text(self.lang_doc_str());
-                    ui.separator();
-                    changed_script = ui
-                        .add(
-                            egui::TextEdit::multiline(&mut self.script)
-                                .font(egui::TextStyle::Monospace)
-                                .interactive(true)
-                                .desired_width(f32::INFINITY)
-                                .hint_text("Create your script"),
-                        )
-                        .changed()
-                });
-                GuiAction::None
-            })
-            .show(ui);
-
-        ui.separator();
+        ui.add_space(5.0);
         let mut use_custom_interval = self.output_interval.is_some();
         changed_settings_simple |= ui
             .checkbox(&mut use_custom_interval, "Custom output interval")
             .on_hover_text(self.output_interval_doc_str())
             .changed();
         if use_custom_interval {
-            ui.separator();
+            ui.add_space(5.0);
             ui.horizontal(|ui| {
                 if self.output_interval.is_none() {
                     self.output_interval = Some(self.common_state_ref().get_in_interval());
@@ -1917,14 +1966,14 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
             self.output_interval = None;
         }
 
-        ui.separator();
+        ui.add_space(5.0);
         let mut use_custom_relativity = self.output_relativity.is_some();
         changed_settings_simple |= ui
             .checkbox(&mut use_custom_relativity, "Custom output relativity")
             .on_hover_text(self.output_relativity_doc_str())
             .changed();
         if use_custom_relativity {
-            ui.separator();
+            ui.add_space(5.0);
             ui.horizontal(|ui| {
                 if self.output_relativity.is_none() {
                     self.output_relativity = Some(Relativity::Abs);
@@ -1932,7 +1981,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                 }
                 if let Some(rel) = &mut self.output_relativity {
                     changed_settings_simple |= ui.radio_value(rel, Relativity::Abs, "Absolute").changed();
-                    ui.separator();
+                    ui.add_space(5.0);
                     changed_settings_simple |= ui.radio_value(rel, Relativity::Rel, "Relative").changed();
                 }
             });
@@ -1959,16 +2008,16 @@ impl<'s> DrawEgui<'s> for Vec<TfmSeqCfg> {
     fn draw_mut(&mut self, gui_in: Self::In, ui: &mut egui::Ui) -> Self::Out {
         let mut gui_out = None;
         for (tfm_idx, tfm_seq) in self.iter_mut().enumerate() {
-            ui.separator();
+            ui.add_space(5.0);
             let ch = CollapsingHeader::new(format!("Aux transformation #{} ({:.80}...)", tfm_idx, *tfm_seq.desc))
                 .id_salt(tfm_idx);
             gui_out = gui_out.or(ch
                 .show(ui, |ui| ui.group(|ui| tfm_seq.draw_mut(gui_in, ui)).inner)
                 .body_returned
                 .unwrap_or_default());
-            ui.separator();
+            ui.add_space(5.0);
         }
-        ui.separator();
+        ui.add_space(5.0);
         if ui.button("Add transformation sequence").clicked() {
             self.push(TfmSeqCfg::default());
             gui_out = Some(GuiCmd::ConfigChangeSimple);

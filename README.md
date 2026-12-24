@@ -16,7 +16,9 @@
 
 ![SS](https://raw.githubusercontent.com/leosat/MMVJ_assets/2281dd16f420d667c9cf057c34859f829b8e4179/Screenshot%20from%202026-05-30%2021-07-36.png)
 
-![SS](https://raw.githubusercontent.com/leosat/MMVJ_assets/2281dd16f420d667c9cf057c34859f829b8e4179/Screenshot%20from%202026-05-30%2021-08-47.png)
+![SS](https://raw.githubusercontent.com/leosat/MMVJ_assets/refs/heads/main/Screenshot%20from%202026-12-25%2014-03-26.png)
+
+![SS](https://raw.githubusercontent.com/leosat/MMVJ_assets/refs/heads/main/Screenshot%20from%202026-12-25%2014-14-17.png)
 
 _The following image shows visual debugging of force feedback application (seen in green) with mouse to joystick steering transformation._  
 ![Force Feedback plotted (green)](https://raw.githubusercontent.com/leosat/MMVJ_assets/7087c3723a7ff30dccbcf36872015fa8b9f4532b/Screenshot%20from%202026-02-16%2016-59-16.png)
