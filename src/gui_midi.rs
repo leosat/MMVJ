@@ -4,7 +4,7 @@ use crate::gui_device::{GuiInDeviceCfg, draw_create_control_matcher_gui};
 use crate::gui_value::GuiInInterval;
 use crate::mapped_controls::{MappedCtls, MappedCtlsMidi};
 use crate::midi::{AvailableMidiDeviceInfo, MIDIv1_CONTROL_INTERVAL, MIDIv1_PITCH_WHEEL_INTERVAL};
-use crate::schemas_common::WithRuntimeId;
+use crate::schemas_common::{ControlCfgCommonIface, WithRuntimeId};
 use crate::schemas_control_matcher::ControlMatchers;
 use crate::schemas_midi::{
     MidiChannelCfg, MidiControlMatcherCfg, MidiMatcherCfg, MidiMessageCfg, MidiNumberCfg, MidiNumberSpecial,
@@ -195,6 +195,7 @@ impl<'s> DrawEgui<'s> for MidiControlMatcherCfg {
                         to_label: "To: ",
                         sanitize_and_sort: true,
                         truncate: true,
+                        relativity: self.get_ctl_type().get_relativity(),
                     },
                     ui,
                 );

@@ -36,6 +36,7 @@ use crate::schemas_value::WithLastKnownIOSettable;
 use crate::schemas_value::WithNumericValue;
 use crate::schemas_value::{ValueDsts, WithNumInterval};
 
+use crate::schemas_value_port::PortWriteMode;
 use crate::schemas_value_port::ValuePortIface;
 use crate::stats::StatsIface;
 use crate::status::GlobalLogAs;
@@ -114,13 +115,7 @@ pub(crate) trait TfmExecCtx {
     }
 
     #[deprecated = "Raw usage of this API is deprecated, replace with ValuePort usage when API is complete."]
-    fn device_control_matcher_ref_write(
-        &self,
-        dcm_ref: &DeviceControlMatcherRef,
-        value: BaseIntNumT,
-        ctx: &impl TfmExecCtx,
-    ) {
-    }
+    fn device_control_matcher_ref_write(&self, dcm_ref: &DeviceControlMatcherRef, value: BaseIntNumT) {}
 
     fn variable_ref_write(&self, _var_ref: &VariableRef, _value: BaseNumT) {}
 
@@ -866,12 +861,13 @@ impl WithTfmExec for ScriptCfg {
                                 <<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT: From<BaseNumT>,
                                 BaseNumT: From<<<PortT as ValuePortIface>::InnerT as WithNumericValue>::ValueT>,
                             {
-                                dst.port_set_tfm_value_and_flush_to_devices(
+                                dst.port_tfm_value_write(
                                     TfmValueData {
                                         value,
                                         interval: dst.port_get_interval().cast_nofail(),
                                         relativity: dst.port_get_relativity(),
                                     },
+                                    PortWriteMode::ExeCtxCoop,
                                     ctx,
                                 )
                             }
@@ -997,7 +993,7 @@ impl WithTfmExec for IntegrateCfg {
         let acc_out = acc_interval.clamp(acc_value + acc_delta);
 
         self.accumulator
-            .port_set_numeric_value_and_flush_to_devices(acc_out, ctx);
+            .port_numeric_value_write(acc_out, PortWriteMode::ExeCtxCoop, ctx);
 
         self.common_state_ref()
             .get_out_interval()
@@ -1187,7 +1183,7 @@ impl WithTfmExec for SteeringCfg {
         state.last_time = now;
 
         self.accumulator
-            .port_set_numeric_value_and_flush_to_devices(state.pre_filter, ctx);
+            .port_numeric_value_write(state.pre_filter, PortWriteMode::ExeCtxCoop, ctx);
 
         post_filter
     }

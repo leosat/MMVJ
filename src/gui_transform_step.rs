@@ -315,6 +315,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
                         });
                     }
 
+                    let relativity = self.get_in_relativity();
                     if let AutoOrManual::Manual(in_meta) = self.in_meta_mut() {
                         ui.add_space(5.0);
                         let mut changed = false;
@@ -327,6 +328,7 @@ impl<'s> DrawEgui<'s> for TfmSeqCfg {
                                     to_label: "",
                                     sanitize_and_sort: true,
                                     truncate: false,
+                                    relativity,
                                 },
                                 ui,
                             );
@@ -770,6 +772,7 @@ impl<'s> DrawEgui<'s> for ClampCfg {
                     to_label: "",
                     sanitize_and_sort: true,
                     truncate: false,
+                    relativity: self.common_state_ref().get_in_relativity(),
                 },
                 ui,
             );
@@ -845,6 +848,7 @@ impl<'s> DrawEgui<'s> for IntegrateCfg {
                     to_label: "",
                     sanitize_and_sort: true,
                     truncate: false,
+                    relativity: Relativity::Abs,
                 },
                 ui,
             ) {
@@ -1151,6 +1155,7 @@ impl<'s> DrawEgui<'s> for ArithCfg {
                         to_label: "",
                         sanitize_and_sort: true,
                         truncate: false,
+                        relativity: *self.out_relativity,
                     },
                 ),
                 ui,
@@ -1270,6 +1275,7 @@ impl<'s> DrawEgui<'s> for VelocityToDisplacementCfg {
                         to_label: "",
                         sanitize_and_sort: true,
                         truncate: false,
+                        relativity: Relativity::Rel,
                     },
                 ),
                 ui,
@@ -1947,6 +1953,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                     self.output_interval = Some(self.common_state_ref().get_in_interval());
                     changed_settings_simple = true;
                 }
+                let relativity = self.common_state_ref().get_out_relativity();
                 if let Some(interval) = &mut self.output_interval {
                     use crate::hid_device::HID_AXIS_MAX_INTERVAL_INT;
 
@@ -1957,6 +1964,7 @@ impl<'s> DrawEgui<'s> for ScriptCfg {
                             to_label: "",
                             sanitize_and_sort: true,
                             truncate: false,
+                            relativity,
                         },
                         ui,
                     );

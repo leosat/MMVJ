@@ -1,4 +1,4 @@
-use crate::base_num::{BaseAtomicIntNumT, BaseIntNumT, BaseNumT};
+use crate::base_num::{BaseAtomicIntNumT, BaseAtomicT, BaseIntNumT, BaseNumT};
 use crate::hid_device::HidDeviceEvent;
 
 use crate::debug::DebugLevel;
@@ -26,7 +26,7 @@ use crate::schemas_value::{
 use crate::schemas_value::{DynValueRefs, TfmValueData};
 use crate::schemas_value::{ValueSrcs, VariableRef};
 
-use crate::schemas_value_port::ValuePortIface;
+use crate::schemas_value_port::{PortWriteMode, ValuePortIface};
 use crate::stats::StatsIface;
 use crate::status::{GlobalLogAs, Status, WithStatusUtils};
 use crate::tfm_exec::{TfmExecCtx, WithTfmExec};
@@ -209,6 +209,7 @@ pub(crate) struct MappingEngine<
     #[allow(clippy::type_complexity)]
     router_index: HashMap<RouterKey, (Vec<ControlMatchers>, Vec<Vec<usize>>)>,
     rel_ctls: Vec<Arc<CachePadded<BaseAtomicIntNumT>>>,
+    rel_vars: Vec<(ObjId, Arc<CachePadded<BaseAtomicT>>)>,
     sched_queues: MappingEngineSchedQueues,
     // ---
     variable_events_tx: tokio::sync::mpsc::UnboundedSender<VariableUpdateEvent>,
@@ -335,6 +336,7 @@ impl<
             variable_events_tx,
             variable_events_rx,
             current_variable_chain_depth: 0,
+            rel_vars: Default::default(),
         })
     }
 
@@ -368,6 +370,7 @@ impl<
         self.base_tick_mappings_reset();
         self.init_tick_mappings_reset();
         self.rel_ctls_cache_reset();
+        self.rel_vars_cache_reset();
         self.drain_variable_events();
 
         // +++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -763,27 +766,6 @@ impl<
         }
     }
 
-    fn route_variable_update_event(
-        event: &VariableUpdateEvent,
-        router_index: &HashMap<RouterKey, (Vec<ControlMatchers>, Vec<Vec<usize>>)>,
-        sched_queues: &mut MappingEngineSchedQueues,
-    ) -> bool {
-        if let Some((_, mappings)) = router_index.get(&RouterKey::Variable(event.variable_id))
-            && let Some(mappings) = mappings.first()
-            && !mappings.is_empty()
-        {
-            let sched_ctx = if event.sched_ctx.is_immediate() {
-                MappingSchedContext::Immediate
-            } else {
-                MappingSchedContext::Normal
-            };
-            sched_queues.mappings_by_ctx_mut(sched_ctx).extend(mappings);
-            true
-        } else {
-            false
-        }
-    }
-
     fn rel_ctls_cache_reset(&mut self) {
         let mut rel_ctls: Vec<_> = Default::default();
         self.cfg.devices.hid.iter().for_each(|d| {
@@ -851,8 +833,36 @@ impl<
             );
             return false;
         }
+
         self.current_variable_chain_depth = event.chain_depth;
-        Self::route_variable_update_event(&event, &self.router_index, &mut self.sched_queues)
+
+        self.cfg
+            .variables
+            .values()
+            .find(|v| v.get_id() == event.variable_id)
+            .map(|v| {
+                v.set_numeric_value(if v.relativity.is_relative() {
+                    v.get_numeric_value() + event.value
+                } else {
+                    event.value
+                });
+            });
+
+        if let Some((_, mappings)) = self.router_index.get(&RouterKey::Variable(event.variable_id))
+            && let Some(mappings) = mappings.first()
+            && !mappings.is_empty()
+        {
+            let sched_ctx = if event.sched_ctx.is_immediate() {
+                MappingSchedContext::Immediate
+            } else {
+                MappingSchedContext::Normal
+            };
+
+            self.sched_queues.mappings_by_ctx_mut(sched_ctx).extend(mappings);
+            true
+        } else {
+            false
+        }
     }
 
     fn drain_variable_events(&mut self) {
@@ -924,12 +934,13 @@ impl<
             let output = mapping.transformation.exec(input, &exe_ctx);
             mapping.set_last_known_io((None, Some(output)));
 
-            mapping.dst.port_set_tfm_value_and_flush_to_devices(
+            mapping.dst.port_tfm_value_write(
                 TfmValueData {
                     value: output,
                     relativity: mapping.transformation.get_out_relativity(),
                     interval: mapping.transformation.get_out_interval(),
                 },
+                PortWriteMode::ExeCtxCoop,
                 &exe_ctx,
             );
 
@@ -945,23 +956,45 @@ impl<
         }
     }
 
+    fn rel_vars_cache_reset(&mut self) {
+        self.rel_vars = self
+            .cfg
+            .variables
+            .values()
+            .filter(|v| v.relativity.is_relative())
+            .map(|v| (v.get_id(), v.current_value_ptr_ref().clone()))
+            .collect();
+    }
+
+    fn clear_rel_vars(&self) {
+        debug_assert!(self.sched_queues.normal.is_empty());
+        debug_assert!(self.sched_queues.immediate.is_empty());
+        self.rel_vars
+            .iter()
+            .for_each(|(_, ptr)| ptr.store(BaseNumT::default(), Relaxed));
+    }
+
     fn clear_rel_ctls(&self) {
+        debug_assert!(self.sched_queues.normal.is_empty());
+        debug_assert!(self.sched_queues.immediate.is_empty());
         self.rel_ctls.iter().for_each(|ctl| {
             ctl.store(0, Relaxed);
         });
     }
 
     fn process_and_run_mappings(&mut self, sched_ctx: MappingSchedContext) {
+        if sched_ctx.is_base() && self.sched_queues.normal.is_empty() {
+            self.clear_rel_ctls();
+            self.clear_rel_vars();
+        }
+
         let mappings = self.sched_queues.mappings_by_ctx_mut(sched_ctx);
+
         if mappings.is_empty() {
             return;
         }
 
-        if sched_ctx.is_base() {
-            if branches::unlikely(self.sched_queues.normal.is_empty()) {
-                self.clear_rel_ctls()
-            }
-        } else {
+        if !sched_ctx.is_base() {
             Self::dedup_and_shuffle(mappings, true, mappings.len() > 1);
         }
 
@@ -988,6 +1021,7 @@ impl<
 
         if self.get_mode().is_reactive() || sched_ctx.is_normal() {
             self.clear_rel_ctls();
+            self.clear_rel_vars();
         }
     }
 
@@ -1127,16 +1161,11 @@ impl<
             .inspect_err(|e| log::error!("{e}"));
     }
 
-    fn device_control_matcher_ref_write(
-        &self,
-        dcm: &DeviceControlMatcherRef,
-        value: BaseIntNumT,
-        ctx: &impl TfmExecCtx,
-    ) {
+    fn device_control_matcher_ref_write(&self, dcm: &DeviceControlMatcherRef, value: BaseIntNumT) {
         self.device_managers.dcm_write_to_devices(
             dcm,
             value,
-            if ctx.is_base_tick() {
+            if self.is_base_tick() {
                 self.debug_base_tick
             } else {
                 self.debug

@@ -136,6 +136,7 @@ impl<'s> DrawEgui<'s> for DynValueRefs {
 pub(crate) enum GuiInInterval<'s, NumT: eframe::emath::Numeric> {
     Edit {
         max_range: RangeInclusive<NumT>,
+        relativity: Relativity,
         from_label: &'s str,
         to_label: &'s str,
         sanitize_and_sort: bool,
@@ -147,7 +148,7 @@ pub(crate) enum GuiInInterval<'s, NumT: eframe::emath::Numeric> {
 
 impl<'s, T> DrawEgui<'s> for NumInterval<T>
 where
-    T: NumIntervalValue + eframe::emath::Numeric,
+    T: NumIntervalValue + eframe::emath::Numeric + std::ops::Neg<Output = T>,
 {
     type In = GuiInInterval<'s, T>;
     type Out = bool;
@@ -161,28 +162,41 @@ where
                 to_label,
                 sanitize_and_sort,
                 truncate: _,
+                relativity,
             } => {
                 if !from_label.is_empty() {
                     ui.label(from_label);
                 }
-                changed |= ui
+                if ui
                     .add(
                         egui::DragValue::new(&mut self.from)
                             .range(max_range.clone())
                             .max_decimals(VALUE_RANGE_MAX_DECIMALS),
                     )
-                    .changed();
+                    .changed()
+                {
+                    changed |= true;
+                    if relativity.is_relative() {
+                        self.to = -self.from;
+                    }
+                };
                 ui.label(",");
                 if !to_label.is_empty() {
                     ui.label(to_label);
                 }
-                changed |= ui
+                if ui
                     .add(
                         egui::DragValue::new(&mut self.to)
                             .range(max_range.clone())
                             .max_decimals(VALUE_RANGE_MAX_DECIMALS),
                     )
-                    .changed();
+                    .changed()
+                {
+                    changed |= true;
+                    if relativity.is_relative() {
+                        self.from = -self.to;
+                    }
+                };
 
                 if sanitize_and_sort {
                     *self = self.sanitize_and_sort();
@@ -396,6 +410,7 @@ where
                                         to_label: "",
                                         sanitize_and_sort: true,
                                         truncate: false,
+                                        relativity: port.port_get_relativity(),
                                     },
                                     ui,
                                 ) {
@@ -599,6 +614,7 @@ where
                         to_label: "",
                         sanitize_and_sort: true,
                         truncate: false,
+                        relativity: this.get_relativity(),
                     },
                     ui,
                 ) {
@@ -690,9 +706,11 @@ impl<'s> DrawEgui<'s> for VariableCfg {
         match gui_in {
             GuiInKinds::Edit => {
                 ui.separator();
-                self.get_relativity().draw_mut(GuiInKinds::Display, ui);
+                changed |= self.relativity.draw_mut(GuiInKinds::Edit, ui).is_some();
                 ui.separator();
                 ui.label("Range: ");
+
+                let relativity = self.get_relativity();
                 changed |= self.interval_mut().draw_mut(
                     GuiInInterval::Edit {
                         max_range: HID_AXIS_MAX_INTERVAL_INT.cast::<_>().unwrap().make_range_inclusive(),
@@ -700,6 +718,7 @@ impl<'s> DrawEgui<'s> for VariableCfg {
                         to_label: "To: ",
                         sanitize_and_sort: true,
                         truncate: false,
+                        relativity,
                     },
                     ui,
                 );
@@ -747,18 +766,17 @@ impl<'s> DrawEgui<'s> for VariableCfg {
                         }
                         AutoOrManual::Auto(_) => {
                             ui.label(egui::RichText::new(format!("{value:+11.4}")).monospace().strong());
-                            ui.separator();
-                            if ui
-                                .button(egui_phosphor::bold::HAND_TAP.to_string())
+                            if self.relativity.is_absolute() {
+                                ui.separator();
+
+                            if ui.button(egui_phosphor::bold::HAND_TAP.to_string())
                                 .on_hover_text(
                                     "Convert to manually-set param (if clicked, WILL be saved and restored from config) \
-                                    (WARNING: it can still be dynamically overridden from mappings)",
-                                )
-                                .clicked()
-                            {
+                                    (WARNING: it can still be dynamically overridden from mappings)")
+                                        .clicked() {
                                 self.value = AutoOrManual::Manual((*self.value).clone());
                                 changed = true;
-                            }
+                            }}
                         }
                     };
                 });

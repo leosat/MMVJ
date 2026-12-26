@@ -13,7 +13,7 @@ use std::{
 };
 
 use crate::{
-    base_num::BaseIntNumT,
+    base_num::{BaseIntNumT, base_num_to_base_int},
     config::WithSelfSanitize,
     relativity::Relativity,
     schemas_common::{LastActiveInputIdInfo, WithWritebackShadowing},
@@ -62,6 +62,7 @@ pub(crate) trait ValueEndpointIface:
     + WithNumIntervalSettable
     + WithNumericValue
     + WithLastKnownIO
+    + WithLastKnownIOSettable<LastKnownIOSettableValueT = BaseNumT>
     + WithNumericValueSettable
     + WithNumericValueSanitizerStatic
     + WithNumIntervalSanitizerStatic
@@ -275,10 +276,12 @@ pub(crate) struct VariableCfg {
     #[schemars(skip)] // TODO: implement schema!
     #[serde(default)]
     pub(crate) value: AutoOrManual<Arc<CachePadded<BaseAtomicT>>>,
-    // NB: Currently variables are Abs-only.
-    // NB: Supporting Rel semantic will require adding reactive mappings run on Rel variables updates.
-    // #[traverse(skip)]
-    // pub(crate) relativity: Relativity,
+    #[serde(skip)]
+    #[traverse(skip)]
+    last_known_io_value: Arc<CachePadded<BaseAtomicT>>,
+    #[traverse(skip)]
+    #[serde(default, alias = "rel", skip_serializing_if = "Relativity::is_absolute")]
+    pub(crate) relativity: Relativity,
     #[serde(skip)]
     #[schemars(skip)]
     #[traverse(skip)]
@@ -310,6 +313,22 @@ impl PartialOrd for VariableCfg {
         };
 
         self.id.partial_cmp(&other.id)
+    }
+}
+
+impl WithLastKnownIOSettable for VariableCfg {
+    type LastKnownIOSettableValueT = BaseNumT;
+
+    fn set_last_known_io(&self, value: Self::LastKnownIOSettableValueT) {
+        self.last_known_io_value.store(value, Relaxed)
+    }
+}
+
+impl WithLastKnownIO for VariableCfg {
+    type LastKnownIOValueT = BaseNumT;
+
+    fn get_last_known_io(&self) -> Self::LastKnownIOValueT {
+        self.last_known_io_value.load(Relaxed)
     }
 }
 
@@ -351,7 +370,19 @@ impl WithSelfSanitize for VariableCfg {
             self.manual_value_restore_checkpoint = value;
         }
 
-        self.set_numeric_value(self.interval.clamp(value));
+        if self.relativity.is_relative() {
+            if self.value.is_manual() {
+                self.value = self.value.clone().make_auto();
+            }
+            if !self.interval.is_symm_around_zero() {
+                let m = self.interval.from().abs().max(self.interval.to().abs());
+                self.interval = NumInterval::new(-m, m);
+            }
+        }
+
+        if self.relativity.is_absolute() {
+            self.set_numeric_value(self.interval.clamp(value));
+        }
     }
 }
 
@@ -385,12 +416,17 @@ impl PartialEq for VariableCfg {
 }
 
 impl VariableCfg {
-    pub(crate) fn new(interval: NumInterval<BaseNumT> /*, relativity: Relativity */) -> Self {
+    pub(crate) fn new(interval: NumInterval<BaseNumT>, relativity: Relativity) -> Self {
         Self {
             interval,
+            relativity,
             ..Default::default()
         }
         .to_sanitized(CfgSanitizeCtx::General)
+    }
+
+    pub(crate) fn current_value_ptr_ref(&self) -> &Arc<CachePadded<BaseAtomicT>> {
+        &self.value
     }
 }
 
@@ -418,9 +454,15 @@ impl WithNumericValue for VariableCfg {
     type ValueT = BaseNumT;
 }
 
-impl WithRelativity for VariableCfg {
-    fn get_relativity(&self) -> Relativity {
-        Relativity::Abs
+impl WithRelativityRef for VariableCfg {
+    fn relativity_ref(&self) -> &Relativity {
+        &self.relativity
+    }
+}
+
+impl _WithRelativityMut for VariableCfg {
+    fn relativity_mut(&mut self) -> &mut Relativity {
+        &mut self.relativity
     }
 }
 
@@ -490,7 +532,7 @@ impl PartialEq for VariableRef {
 }
 
 pub(crate) fn dummy_variable() -> VariableCfg {
-    VariableCfg::new(ZERO_INTERVAL /*, Relativity::Abs*/)
+    VariableCfg::new(ZERO_INTERVAL, Relativity::Abs)
 }
 
 impl Eq for VariableRef {}
@@ -533,6 +575,28 @@ impl WithVariableRef for ValueSrcs {
             d.get_variable_ref()
         } else {
             None
+        }
+    }
+}
+
+impl WithLastKnownIO for ValueDsts {
+    type LastKnownIOValueT = BaseNumT;
+
+    fn get_last_known_io(&self) -> Self::LastKnownIOValueT {
+        match self {
+            ValueDsts::Dynamic(d) => d.get_last_known_io(),
+            ValueDsts::Void(_) => Default::default(),
+        }
+    }
+}
+
+impl WithLastKnownIOSettable for ValueDsts {
+    type LastKnownIOSettableValueT = BaseNumT;
+
+    fn set_last_known_io(&self, value: Self::LastKnownIOSettableValueT) {
+        match self {
+            ValueDsts::Dynamic(d) => d.set_last_known_io(value),
+            ValueDsts::Void(_) => {}
         }
     }
 }
@@ -1206,6 +1270,17 @@ impl WithNumericValueSettable for StaticValueCfg {
     }
 }
 
+impl WithLastKnownIOSettable for DynValueRefs {
+    type LastKnownIOSettableValueT = BaseNumT;
+
+    fn set_last_known_io(&self, value: Self::LastKnownIOSettableValueT) {
+        match self {
+            DynValueRefs::DeviceControlMatcher(d) => d.control_matcher.set_last_known_io(base_num_to_base_int(value)),
+            DynValueRefs::Variable(v) => v.variable.set_last_known_io(value),
+        }
+    }
+}
+
 impl WithNumericValueSettable for DynValueRefs {
     fn set_numeric_value(&self, value: Self::ValueT) {
         match self {
@@ -1271,22 +1346,12 @@ impl WithNumericValue for DeviceControlMatcherRef {
     }
 }
 
-impl WithLastKnownIO for ValueSrcs {
-    type LastKnownIOValueT = BaseNumT;
-    fn get_last_known_io(&self) -> BaseNumT {
-        match self {
-            ValueSrcs::Static(v) => v.value.get(),
-            ValueSrcs::Dynamic(d) => d.get_last_known_io(),
-        }
-    }
-}
-
 impl WithLastKnownIO for DynValueRefs {
     type LastKnownIOValueT = BaseNumT;
     fn get_last_known_io(&self) -> BaseNumT {
         match self {
             DynValueRefs::DeviceControlMatcher(cm) => cm.get_last_known_io() as BaseNumT,
-            DynValueRefs::Variable(v) => v.variable.value.load(std::sync::atomic::Ordering::Relaxed) as BaseNumT,
+            DynValueRefs::Variable(v) => v.variable.get_last_known_io() as BaseNumT,
         }
     }
 }
@@ -1454,17 +1519,6 @@ impl WithWritebackShadowing for ValueDsts {
     }
 }
 
-impl WithLastKnownIO for ValueDsts {
-    type LastKnownIOValueT = BaseNumT;
-
-    fn get_last_known_io(&self) -> Self::LastKnownIOValueT {
-        match self {
-            ValueDsts::Dynamic(d) => d.get_last_known_io(),
-            ValueDsts::Void(_) => 0.0,
-        }
-    }
-}
-
 #[derive(JsonSchema, Debug, Clone, Serialize, Deserialize)]
 #[serde(from = "BaseNumT", into = "BaseNumT")]
 pub(crate) struct XrcSink(#[schemars(with = "BaseNumT")] pub(crate) Arc<CachePadded<BaseAtomicT>>);
@@ -1555,6 +1609,17 @@ impl WithWritebackShadowing for ValueXrcs {
         match self {
             ValueXrcs::Sink(..) => false,
             ValueXrcs::Dynamic(d) => d.writeback_is_shadowed(is_base_tick, active_input_id),
+        }
+    }
+}
+
+impl WithLastKnownIOSettable for ValueXrcs {
+    type LastKnownIOSettableValueT = BaseNumT;
+
+    fn set_last_known_io(&self, value: Self::LastKnownIOSettableValueT) {
+        match self {
+            ValueXrcs::Sink(_) => {} // TODO: support for sinc
+            ValueXrcs::Dynamic(d) => d.set_last_known_io(value),
         }
     }
 }
@@ -2137,6 +2202,28 @@ impl WithSelfSanitize for ValueXrcs {
         // value refs in XRC context would always be
         if let Some(p) = self.triggers_mapping_pred_mut() {
             *p = MappingTriggerPredicate::Never;
+        }
+    }
+}
+
+impl WithLastKnownIO for ValueSrcs {
+    type LastKnownIOValueT = BaseNumT;
+
+    fn get_last_known_io(&self) -> Self::LastKnownIOValueT {
+        match self {
+            ValueSrcs::Static(s) => s.value.get(),
+            ValueSrcs::Dynamic(d) => d.get_last_known_io(),
+        }
+    }
+}
+
+impl WithLastKnownIOSettable for ValueSrcs {
+    type LastKnownIOSettableValueT = BaseNumT;
+
+    fn set_last_known_io(&self, value: Self::LastKnownIOSettableValueT) {
+        match self {
+            ValueSrcs::Static(_) => {}
+            ValueSrcs::Dynamic(d) => d.set_last_known_io(value),
         }
     }
 }

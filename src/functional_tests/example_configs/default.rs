@@ -5,25 +5,25 @@ mod default_config_tests {
     use crate::debug::DebugLevel;
     use crate::device_and_device_manager::{
         AvailableDeviceInfoIface, DeviceEvent, DeviceKind, DeviceManagerCommon, DeviceManagerStopMode,
-        DeviceManagerWithFfb, OpenedDeviceInfoIface,
+        DeviceManagerWithFfb, OpenedDeviceInfoIface, WithDeviceClassification,
     };
     use crate::hid_device::{HidDeviceEvent, HidEvent};
     use crate::interner::intern_str;
     use crate::mapped_controls::MappedCtls;
     use crate::mapping::{MappedHidManager, Mapper, MappingEngine};
-    use crate::num_interval::{NumInterval, OutOfRangePolicy};
+    use crate::num_interval::OutOfRangePolicy;
     use crate::schemas_cfg::Config;
     use crate::schemas_common::ObjId;
     use crate::schemas_hid::HidDeviceCfg;
     use crate::schemas_transform::TfmStepCfg;
-    use crate::schemas_value_port::ValuePortIface;
+    use crate::schemas_value::WithNumericValue;
+    use crate::schemas_value_port::{PortWriteMode, ValuePortIface};
     use crate::test_utils::TestingLoggerHelper;
     use clap::Parser;
-    use std::collections::HashMap;
     use std::env;
     use std::path::Path;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex};
     use std::time::Duration;
     use tokio::sync::mpsc;
 
@@ -34,8 +34,8 @@ mod default_config_tests {
     #[cfg(feature = "midi")]
     use crate::schemas_midi::MidiMatcherCfg;
 
-    const TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY: &str = "ABS_X";
-    const TESTED_JOYSTICK_DEVICE_NAME: &str = "Virtual steering wheel";
+    const TESTED_CTL_KEY: &str = "ABS_X";
+    const TESTED_DEVICE_KEY: &str = "Virtual steering wheel";
 
     // ---------------
     const MOCKED_HID_MICE_NAME: &str = "Mock Mouse";
@@ -83,32 +83,23 @@ mod default_config_tests {
 
     struct MockHidManager {
         event_rx: tokio::sync::Mutex<mpsc::Receiver<HidDeviceEvent>>,
-        outputs: Arc<Mutex<HashMap<(String, String), BaseIntNumT>>>,
+        event_tx: mpsc::Sender<HidDeviceEvent>,
         ff_spring_enabled: Arc<AtomicBool>,
-        tested_axis_range: NumInterval<BaseIntNumT>,
+        cfg: Config,
     }
 
     impl MockHidManager {
         #[allow(clippy::type_complexity)]
-        fn new(
-            ff_spring_enabled: Arc<AtomicBool>,
-            tested_axis_range: NumInterval<BaseIntNumT>,
-        ) -> (
-            Self,
-            mpsc::Sender<HidDeviceEvent>,
-            Arc<Mutex<HashMap<(String, String), BaseIntNumT>>>,
-        ) {
+        fn new(ff_spring_enabled: Arc<AtomicBool>, cfg: Config) -> (Self, mpsc::Sender<HidDeviceEvent>) {
             let (tx, rx) = mpsc::channel(MAX_DEVICE_EVENT_QUEUE_DEPTH * 1000);
-            let outputs = Arc::new(Mutex::new(HashMap::new()));
             (
                 Self {
+                    event_tx: tx.clone(),
                     event_rx: tokio::sync::Mutex::new(rx),
-                    outputs: outputs.clone(),
                     ff_spring_enabled,
-                    tested_axis_range,
+                    cfg,
                 },
                 tx,
-                outputs,
             )
         }
     }
@@ -154,7 +145,7 @@ mod default_config_tests {
             &self,
             _filter: Option<Self::DeviceKindFilterT>,
         ) -> Vec<Self::AvailableDeviceInfoT> {
-            vec![
+            let mut ad = vec![
                 MockAvailableDevice {
                     name: MOCKED_HID_MICE_NAME.to_string(),
                     classification: enumflags2::BitFlags::from_flag(DeviceKind::Mouse),
@@ -163,14 +154,36 @@ mod default_config_tests {
                     name: MOCKED_HID_KBD_NAME.to_string(),
                     classification: enumflags2::BitFlags::from_flag(DeviceKind::Keyboard),
                 },
-            ]
+            ];
+
+            for (_, vj) in &self.cfg.devices.hid {
+                if let Some(name) = vj.virtual_device_name_ref() {
+                    ad.push(MockAvailableDevice {
+                        name: name.into(),
+                        classification: vj.get_classification(),
+                    });
+                }
+            }
+
+            ad
         }
 
         fn set_control_matcher_and_broadcast(&self, dev_key: &str, ctl_key: &str, value: BaseIntNumT, _silent: bool) {
-            self.outputs
-                .lock()
-                .unwrap()
-                .insert((dev_key.to_string(), ctl_key.to_string()), value as BaseIntNumT);
+            let _ = self
+                .event_tx
+                .try_send(DeviceEvent {
+                    device_id: intern_str(
+                        self.cfg.devices.hid[dev_key]
+                            .virtual_device_name_ref()
+                            .unwrap_or_default(),
+                    )
+                    .into(),
+                    data: HidEvent {
+                        control_type: self.cfg.devices.hid[dev_key].controls[ctl_key].r#type,
+                        value,
+                    },
+                })
+                .inspect_err(|e| log::error!("{e}"));
         }
 
         fn destroy_virtual_device_if_exists(&self, _device_key: &str) {
@@ -190,22 +203,14 @@ mod default_config_tests {
                 return 0.0;
             }
 
-            let current_abs_x = self
-                .outputs
-                .lock()
-                .unwrap()
-                .get(&(
-                    TESTED_JOYSTICK_DEVICE_NAME.to_string(),
-                    TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY.to_string(),
-                ))
-                .copied()
-                .unwrap_or(0);
+            let ctl = &self.cfg.devices.hid[TESTED_DEVICE_KEY].controls[TESTED_CTL_KEY];
 
             -FF_SPRING_GAIN
-                * self
-                    .tested_axis_range
-                    .map_to_symm_unit::<BaseNumT>(current_abs_x.abs(), OutOfRangePolicy::Clamp)
+                * ctl
+                    .range
+                    .map_to_symm_unit::<BaseNumT>(ctl.get_numeric_value().abs(), OutOfRangePolicy::Clamp)
         }
+
         fn ff_get_y_sum_symm_norm(&self, _dev_key: &str) -> BaseNumT {
             0.0
         }
@@ -283,20 +288,11 @@ mod default_config_tests {
     pub(crate) struct Period(pub(crate) u64);
     pub(crate) struct Count(pub(crate) usize);
 
-    fn get_tested_ctl_value(
-        outputs: &Arc<Mutex<HashMap<(String, String), BaseIntNumT>>>,
-        device_name: &str,
-        ctl_name: &str,
-    ) -> BaseIntNumT {
-        outputs
-            .lock()
-            .unwrap()
-            .get(&(device_name.to_string(), ctl_name.to_string()))
-            .copied()
-            .unwrap_or(0)
+    fn get_hid_ctl_value(cfg: &Config, dev_key: &str, ctl_key: &str) -> BaseIntNumT {
+        cfg.devices.hid[dev_key].controls[ctl_key].get_numeric_value()
     }
 
-    async fn send_rel(
+    async fn send_device_event(
         tx: &mpsc::Sender<HidDeviceEvent>,
         mouse_id: ObjId,
         rel: MappedCtls,
@@ -320,12 +316,12 @@ mod default_config_tests {
     }
 
     async fn set_hold_factor_max(tx: &mpsc::Sender<HidDeviceEvent>, mouse_id: ObjId) {
-        send_rel(tx, mouse_id, MappedCtls::RelY, 127, Count(20), Period(10)).await;
+        send_device_event(tx, mouse_id, MappedCtls::RelY, 127, Count(20), Period(10)).await;
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
     async fn set_hold_factor_zero(tx: &mpsc::Sender<HidDeviceEvent>, mouse_id: ObjId) {
-        send_rel(tx, mouse_id, MappedCtls::RelY, -127, Count(40), Period(10)).await;
+        send_device_event(tx, mouse_id, MappedCtls::RelY, -127, Count(40), Period(10)).await;
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
@@ -333,27 +329,24 @@ mod default_config_tests {
         for mapping in &mut cfg.mappings {
             for step in &mut mapping.transformation.steps {
                 if let TfmStepCfg::Steering(s) = step {
-                    s.auto_center_halflife.port_set_numeric_value(0.0, None::<&()>);
+                    s.auto_center_halflife
+                        .port_numeric_value_write(0.0, PortWriteMode::Mixed, &());
                 }
             }
         }
     }
 
-    async fn run_test_driver<F>(
-        cfg: Config,
-        ff_spring_enabled: Arc<AtomicBool>,
-        range: NumInterval<BaseIntNumT>,
-        scenario: F,
-    ) where
+    async fn run_test_driver<F>(cfg: Config, ff_spring_enabled: Arc<AtomicBool>, scenario: F)
+    where
         F: FnOnce(
-            Arc<Mutex<HashMap<(String, String), BaseIntNumT>>>,
+            Config,
             mpsc::Sender<HidDeviceEvent>,
             Arc<AtomicBool>,
         ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'static>>,
     {
         #[cfg(feature = "lua")]
         let lua = mlua::Lua::new();
-        let (mock_hid_mgr, event_tx, outputs) = MockHidManager::new(ff_spring_enabled.clone(), range);
+        let (mock_hid_mgr, event_tx) = MockHidManager::new(ff_spring_enabled.clone(), cfg.clone());
 
         #[cfg(feature = "midi")]
         let mock_midi_mgr = MockMidiManager;
@@ -362,7 +355,7 @@ mod default_config_tests {
         let mut engine: MappingEngine<MockHidManager, MockMidiManager> = MappingEngine::new(
             DebugLevel::Mid,
             true,
-            cfg,
+            cfg.clone(),
             &mock_hid_mgr,
             #[cfg(feature = "midi")]
             &mock_midi_mgr,
@@ -375,7 +368,7 @@ mod default_config_tests {
         let mut engine: MappingEngine<MockHidManager, ()> = MappingEngine::new(
             DebugLevel::Low,
             false,
-            cfg,
+            cfg.clone(),
             &mock_hid_mgr,
             #[cfg(feature = "midi")]
             &mock_midi_mgr,
@@ -387,7 +380,7 @@ mod default_config_tests {
         engine.set_mode(*engine.get_mode().clone().set_base_rate(MAPPING_ENGINE_IDLE_RATE));
         engine.init().expect("Failed to init engine");
 
-        let scenario_fut = scenario(outputs.clone(), event_tx, ff_spring_enabled.clone());
+        let scenario_fut = scenario(cfg.clone(), event_tx, ff_spring_enabled.clone());
 
         tokio::select! {
             _ = engine.run() => { println!(" ENGINE RUN COMPLETED FIRST \n\n"); },
@@ -412,17 +405,17 @@ mod default_config_tests {
         let mut cfg_mgr = ConfigManager::new();
         cfg_mgr.load_demo().expect("Failed to log default demo config.");
 
-        let cfg_base = cfg_mgr.cfg_ref().clone();
+        let mut cfg = cfg_mgr.cfg_ref().clone();
 
         let ff_spring_enabled = Arc::new(AtomicBool::new(false));
 
-        let joystick_abs_x_range = cfg_base
+        let joystick_abs_x_range = cfg
             .devices
             .hid
-            .get(TESTED_JOYSTICK_DEVICE_NAME)
+            .get(TESTED_DEVICE_KEY)
             .unwrap()
             .controls
-            .get(TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY)
+            .get(TESTED_CTL_KEY)
             .unwrap()
             .range;
 
@@ -443,8 +436,7 @@ mod default_config_tests {
 
         // --- Call 1: Phases 0, 1, 2 ---
         {
-            let cfg = cfg_base.clone();
-            let scenario = |outputs: Arc<Mutex<HashMap<(String, String), BaseIntNumT>>>,
+            let scenario = |cfg: Config,
                             event_tx: mpsc::Sender<HidDeviceEvent>,
                             ff_enable_flag: Arc<AtomicBool>|
              -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'static>> {
@@ -453,14 +445,10 @@ mod default_config_tests {
 
                     // 0) Check axis turning opposit direction
                     set_hold_factor_max(&event_tx, mouse_id).await;
-                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, 50, Count(50), Period(10)).await;
+                    send_device_event(&event_tx, mouse_id, MappedCtls::RelX, 50, Count(50), Period(10)).await;
                     // tokio::time::sleep(Duration::from_millis(100)).await;
 
-                    let val_right = get_tested_ctl_value(
-                        &outputs,
-                        TESTED_JOYSTICK_DEVICE_NAME,
-                        TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY,
-                    );
+                    let val_right = get_hid_ctl_value(&cfg, TESTED_DEVICE_KEY, TESTED_CTL_KEY);
 
                     assert!(
                         val_right > joystick_abs_x_range.midpoint(),
@@ -470,14 +458,10 @@ mod default_config_tests {
                     pause_for_gui_watching(PAUSE_FOR_GUI_WATCHING_MS).await;
 
                     // -----------------------------------------------------------------
-                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, -50, Count(50), Period(10)).await;
+                    send_device_event(&event_tx, mouse_id, MappedCtls::RelX, -50, Count(50), Period(10)).await;
                     tokio::time::sleep(Duration::from_millis(100)).await;
 
-                    let val_left = get_tested_ctl_value(
-                        &outputs,
-                        TESTED_JOYSTICK_DEVICE_NAME,
-                        TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY,
-                    );
+                    let val_left = get_hid_ctl_value(&cfg, TESTED_DEVICE_KEY, TESTED_CTL_KEY);
 
                     assert!(
                         val_left as BaseIntNumT
@@ -498,12 +482,8 @@ mod default_config_tests {
                     // -----------------------------------------------------------------
                     // 1) Autocentering (as configured)
                     set_hold_factor_max(&event_tx, mouse_id).await;
-                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, 50, Count(50), Period(10)).await;
-                    let val_before = get_tested_ctl_value(
-                        &outputs,
-                        TESTED_JOYSTICK_DEVICE_NAME,
-                        TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY,
-                    );
+                    send_device_event(&event_tx, mouse_id, MappedCtls::RelX, 50, Count(50), Period(10)).await;
+                    let val_before = get_hid_ctl_value(&cfg, TESTED_DEVICE_KEY, TESTED_CTL_KEY);
 
                     assert!(
                         val_before as BaseIntNumT
@@ -518,11 +498,7 @@ mod default_config_tests {
 
                     set_hold_factor_zero(&event_tx, mouse_id).await;
                     tokio::time::sleep(Duration::from_millis(2000)).await;
-                    let val_after = get_tested_ctl_value(
-                        &outputs,
-                        TESTED_JOYSTICK_DEVICE_NAME,
-                        TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY,
-                    );
+                    let val_after = get_hid_ctl_value(&cfg, TESTED_DEVICE_KEY, TESTED_CTL_KEY);
 
                     assert_eq!(
                         val_after as BaseIntNumT,
@@ -542,12 +518,8 @@ mod default_config_tests {
                     ff_enable_flag.store(true, Ordering::Relaxed);
 
                     set_hold_factor_max(&event_tx, mouse_id).await;
-                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, 50, Count(50), Period(10)).await;
-                    let val_before = get_tested_ctl_value(
-                        &outputs,
-                        TESTED_JOYSTICK_DEVICE_NAME,
-                        TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY,
-                    );
+                    send_device_event(&event_tx, mouse_id, MappedCtls::RelX, 50, Count(50), Period(10)).await;
+                    let val_before = get_hid_ctl_value(&cfg, TESTED_DEVICE_KEY, TESTED_CTL_KEY);
 
                     assert!(
                         val_before as BaseIntNumT > joystick_abs_x_range.midpoint() as BaseIntNumT,
@@ -560,11 +532,7 @@ mod default_config_tests {
 
                     set_hold_factor_zero(&event_tx, mouse_id).await;
                     tokio::time::sleep(Duration::from_millis(2000)).await;
-                    let val_after = get_tested_ctl_value(
-                        &outputs,
-                        TESTED_JOYSTICK_DEVICE_NAME,
-                        TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY,
-                    );
+                    let val_after = get_hid_ctl_value(&cfg, TESTED_DEVICE_KEY, TESTED_CTL_KEY);
 
                     assert!(
                         (val_after.abs() as BaseIntNumT)
@@ -581,19 +549,19 @@ mod default_config_tests {
                 })
             };
 
-            run_test_driver(cfg, ff_spring_enabled.clone(), joystick_abs_x_range, scenario).await;
+            run_test_driver(cfg.clone(), ff_spring_enabled.clone(), scenario).await;
         }
 
         // --- Call 2: Phase 3 ---
         {
-            let mut cfg = cfg_base.clone();
             disable_autocentering(&mut cfg);
             ff_spring_enabled.store(false, Ordering::Relaxed);
 
-            let scenario = |outputs: Arc<Mutex<HashMap<(String, String), BaseIntNumT>>>,
+            let scenario = |cfg: Config,
                             event_tx: mpsc::Sender<HidDeviceEvent>,
                             ff_enable_flag: Arc<AtomicBool>|
              -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'static>> {
+                let cfg = cfg.clone();
                 Box::pin(async move {
                     let mouse_id = ObjId::from(intern_str(MOCKED_HID_MICE_NAME));
 
@@ -601,12 +569,8 @@ mod default_config_tests {
                     ff_enable_flag.store(true, Ordering::Relaxed);
 
                     set_hold_factor_max(&event_tx, mouse_id).await;
-                    send_rel(&event_tx, mouse_id, MappedCtls::RelX, 50, Count(50), Period(10)).await;
-                    let val_before = get_tested_ctl_value(
-                        &outputs,
-                        TESTED_JOYSTICK_DEVICE_NAME,
-                        TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY,
-                    );
+                    send_device_event(&event_tx, mouse_id, MappedCtls::RelX, 50, Count(50), Period(10)).await;
+                    let val_before = get_hid_ctl_value(&cfg, TESTED_DEVICE_KEY, TESTED_CTL_KEY);
 
                     assert!(
                         val_before as BaseIntNumT > joystick_abs_x_range.midpoint(),
@@ -617,11 +581,7 @@ mod default_config_tests {
 
                     set_hold_factor_zero(&event_tx, mouse_id).await;
                     tokio::time::sleep(Duration::from_millis(1000)).await;
-                    let val_after = get_tested_ctl_value(
-                        &outputs,
-                        TESTED_JOYSTICK_DEVICE_NAME,
-                        TESTED_JOYSTICK_AXIS_CTL_MATCHER_KEY,
-                    );
+                    let val_after = get_hid_ctl_value(&cfg, TESTED_DEVICE_KEY, TESTED_CTL_KEY);
 
                     assert!(
                         (val_after.abs() - joystick_abs_x_range.midpoint().abs()).abs()
@@ -635,7 +595,7 @@ mod default_config_tests {
                 })
             };
 
-            run_test_driver(cfg, ff_spring_enabled.clone(), joystick_abs_x_range, scenario).await;
+            run_test_driver(cfg.clone(), ff_spring_enabled.clone(), scenario).await;
         }
     }
 }

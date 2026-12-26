@@ -690,6 +690,7 @@ impl<'s> DrawEgui<'s> for HidControlMatcherCfg {
                         to_label: "To: ",
                         sanitize_and_sort: true,
                         truncate: true,
+                        relativity: self.r#type.get_relativity(),
                     },
                     ui,
                 );
